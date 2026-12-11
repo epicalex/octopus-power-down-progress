@@ -1,0 +1,75 @@
+import {num} from './model.mjs';
+export const MAIN='https://api.octopus.energy/v1/graphql/';
+export const BACK='https://api.backend.octopus.energy/v1/graphql/';
+export const q=JSON.stringify;
+export class Octopus {
+  constructor(key,account,transport=fetch) { this.key=key;this.account=account;this.fetch=transport;this.token=null;this.expires=0;this.controller=new AbortController(); }
+  close(){this.controller.abort();this.key='';this.token=null;}
+  async request(url,options={}) {
+    const controller=new AbortController();
+    const abort=()=>controller.abort();this.controller.signal.addEventListener('abort',abort);
+    if(this.controller.signal.aborted) controller.abort();
+    const timer=setTimeout(abort,20000);
+    try {
+      const r=await this.fetch(url,{...options,signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+      if(!r.ok) throw new Error(r.status===429?'Octopus rate limit. Retrying later.':r.status===401||r.status===403?'Access denied. Check your key and account number.':`Octopus request failed (${r.status}).`);
+      return await r.json();
+    } catch(e) {
+      if(e.name==='AbortError') throw new Error('Request stopped or timed out.');
+      if(e instanceof TypeError) throw new Error('Connection failed. Check your network. Octopus may be blocking browser access.');
+      throw e;
+    } finally {clearTimeout(timer);this.controller.signal.removeEventListener('abort',abort);}
+  }
+  async raw(url,query,authorization) {
+    const headers={'Content-Type':'application/json'};
+    if(authorization) headers.Authorization=authorization;
+    const result=await this.request(url,{method:'POST',headers,body:JSON.stringify({query})});
+    if(result.errors && result.errors.length) {
+      // Never surface server messages: they can echo credential-bearing input.
+      const codes=result.errors.map(e=>e.extensions&&e.extensions.errorCode).filter(Boolean);
+      const err=new Error(codes.includes('BC_DEVICE_NOT_YET_LIVE')?'Home Mini is not live yet. Check setup in the Octopus app.':'Octopus rejected the request. Check access, account details, or API availability.');
+      throw err;
+    }
+    if(!result.data) throw new Error('Octopus returned no data.');
+    return result.data;
+  }
+  async auth() {
+    if(this.token&&Date.now()<this.expires) return;
+    const d=await this.raw(MAIN,`mutation { obtainKrakenToken(input: {APIKey:${q(this.key)}}) { token } }`);
+    this.token=d.obtainKrakenToken.token;
+    // Renew conservatively before the usual one-hour expiry; no token persisted.
+    let expiry=Date.now()+45*60000;
+    try{const p=JSON.parse(atob(this.token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(p.exp) expiry=Math.min(expiry,p.exp*1000-60000);}catch(_){}
+    this.expires=expiry;
+  }
+  async graphql(query,backend=false){await this.auth();return this.raw(backend?BACK:MAIN,query,backend?this.token:`JWT ${this.token}`);}
+  async meters(){
+    const d=await this.graphql(`{account(accountNumber:${q(this.account)}){electricityAgreements(active:true){meterPoint{mpan direction meters(includeInactive:false){serialNumber smartImportElectricityMeter{deviceId}}}}}}`);
+    if(!d.account) throw new Error('Account not found. Check your account number.');
+    const result=[];
+    for(const a of d.account.electricityAgreements||[]) {
+      const p=a.meterPoint;if(p.direction!=='IMPORT') continue;
+      for(const m of p.meters||[]) if(!result.some(x=>x.mpan===p.mpan&&x.serial===m.serialNumber)) result.push({mpan:p.mpan,serial:m.serialNumber,device:m.smartImportElectricityMeter&&m.smartImportElectricityMeter.deviceId});
+    } return result;
+  }
+  async sessions(){const d=await this.graphql(`{savingSessions{events(includeDev:false){id startAt endAt eventType} account(accountNumber:${q(this.account)}){hasJoinedCampaign joinedEvents{eventId startAt endAt eventType}}}}`,true);if(!d.savingSessions) throw new Error('Saving Sessions unavailable.');return d.savingSessions;}
+  async telemetry(meter,start,end){
+    const field=(from,group)=>`smartMeterTelemetry(deviceId:${q(meter.device)},grouping:${group},start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){readAt consumptionDelta demand}`;
+    const d=await this.graphql(`{buckets:${field(start,'HALF_HOURLY')} recent:${field(end-5*60000,'ONE_MINUTE')}}`);
+    const rows=(d.buckets||[]).map(r=>({start:Date.parse(r.readAt),kwh:num(r.consumptionDelta)===null?null:Number(r.consumptionDelta)/1000}));
+    const recent=(d.recent||[]).filter(r=>num(r.demand)!==null&&Date.parse(r.readAt)<=end).sort((a,b)=>Date.parse(a.readAt)-Date.parse(b.readAt));
+    return {rows,last:recent[recent.length-1]||null,fetchedAt:Date.now()};
+  }
+  async history(meter,start,end){
+    const root=`https://api.octopus.energy/v1/electricity-meter-points/${encodeURIComponent(meter.mpan)}/meters/${encodeURIComponent(meter.serial)}/consumption/`;
+    let url=root+'?'+new URLSearchParams({period_from:new Date(start).toISOString(),period_to:new Date(end).toISOString(),page_size:'1500',order_by:'period'}), rows=[];
+    for(let page=0;url&&page<10;page++) {
+      // Do not forward the API key to untrusted pagination URLs.
+      const u=new URL(url);if(u.origin!=='https://api.octopus.energy'||u.pathname!==new URL(root).pathname) throw new Error('Unexpected history pagination URL.');
+      const d=await this.request(url,{headers:{Authorization:'Basic '+btoa(this.key+':')}});
+      if(!Array.isArray(d.results)) throw new Error('Usage history unavailable.');
+      rows.push(...d.results.map(r=>({start:Date.parse(r.interval_start),end:Date.parse(r.interval_end),kwh:num(r.consumption)})));url=d.next;
+    }
+    if(url) throw new Error('Usage history exceeds the supported range.');return rows;
+  }
+}

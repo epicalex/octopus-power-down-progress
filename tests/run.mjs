@@ -1,0 +1,35 @@
+import assert from 'assert';
+import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
+import {Octopus,MAIN,BACK} from '../api.mjs';
+let tests=0;
+function test(name,fn){fn();tests++;console.log('PASS '+name);}
+const start=Date.parse('2026-12-11T17:00:00Z'),event={start,end:start+2*HALF};
+const days=eligibleDays(start,[],new Set());
+const history=days.flatMap(day=>[0,1].map(i=>({start:Date.parse(day+'T17:00:00Z')+i*HALF,end:Date.parse(day+'T17:00:00Z')+(i+1)*HALF,kwh:i?.4:.6})));
+test('weekday baseline uses ten comparable days',()=>assert.equal(days.length,10));
+test('event days and bank holidays excluded',()=>{const dates=eligibleDays(start,[{start:Date.parse('2026-12-10T12:00Z'),end:Date.parse('2026-12-10T13:00Z')}],new Set(['2026-12-09']));assert(!dates.includes('2026-12-10'));assert(!dates.includes('2026-12-09'));assert.equal(dates.length,10);});
+test('weekend and bank holiday events use four weekend days',()=>{assert.equal(eligibleDays(Date.parse('2026-12-12T17:00Z'),[],new Set()).length,4);const d=eligibleDays(start,[],new Set(['2026-12-11']));assert.equal(d.length,4);assert(d.every(x=>[0,6].includes(new Date(x+'T12:00Z').getUTCDay())));});
+const slots=baseline(event,history,[],new Set());
+test('per-slot baseline and cumulative budget',()=>{assert(Math.abs(slots[0].kwh-.6)<1e-9);const p=progress(event,slots,[{start,kwh:.1}],start+HALF/2);assert(Math.abs(p.total-1)<1e-9);assert(Math.abs(p.expected-.3)<1e-9);assert.equal(p.used,.1);assert(Math.abs(p.budget-1200)<1e-9);});
+test('missing historical readings do not become zero',()=>{const s=baseline(event,history.slice(1),[],new Set());assert.equal(s[0].kwh,null);assert.equal(progress(event,s,[],start).total,null);});
+test('zero consumption is valid',()=>{const h=history.map(r=>({...r,kwh:0}));assert.equal(baseline(event,h,[],new Set())[0].kwh,0);});
+test('missing telemetry breaks cumulative comparison',()=>{const p=progress(event,slots,[{start:start+HALF,kwh:.1}],start+HALF+10000);assert.equal(p.used,null);assert.equal(p.budget,null);assert.equal(p.points[1].used,null);});
+test('null telemetry is unknown',()=>assert.equal(progress(event,slots,[{start,kwh:null}],start+1000).used,null));
+test('ended event has no remaining power budget',()=>assert.equal(progress(event,slots,[{start,kwh:.1},{start:start+HALF,kwh:.2}],event.end).budget,null));
+test('over budget clamps remaining watts at zero',()=>assert.equal(progress(event,slots,[{start,kwh:2}],start+1000).budget,0));
+test('summer slots match UK local time across DST',()=>{assert.equal(localParts(Date.parse('2026-07-01T16:00Z')).time,'17:00');assert.equal(localParts(start).time,'17:00');});
+test('duplicate history is unknown',()=>assert.equal(baseline(event,[...history,history[0]],[],new Set())[0].kwh,null));
+test('non-half-hour event fails explicitly',()=>assert.throws(()=>baseline({...event,start:start+1000},history,[],new Set())));
+test('only joined TURN_DOWN events are tracked',()=>{const result=normalizeEvents({events:[],account:{joinedEvents:[{eventId:1,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_UP'},{eventId:2,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_DOWN'}]}});assert.equal(result.joined.length,1);assert.equal(result.joined[0].id,'2');});
+// API tests use injected transport; no customer credentials or network calls.
+const calls=[];const replies=[{data:{obtainKrakenToken:{token:'test-token'}}},{data:{account:{electricityAgreements:[{meterPoint:{mpan:'123',direction:'IMPORT',meters:[{serialNumber:'abc',smartImportElectricityMeter:{deviceId:'dev'}}]}}]}}},{data:{savingSessions:{events:[],account:{joinedEvents:[]}}}},{data:{buckets:[{readAt:new Date(start).toISOString(),consumptionDelta:'250',demand:null}],recent:[{readAt:new Date(start).toISOString(),demand:'450'}]}}];
+const client=new Octopus('fake-key','A-TEST',async(url,options)=>{calls.push({url,options});return{ok:true,json:async()=>replies.shift()};});
+const meters=await client.meters();await client.sessions();const telemetry=await client.telemetry(meters[0],start,start+60000);
+test('API exchanges key once and uses correct endpoint auth',()=>{assert.equal(calls[0].url,MAIN);assert(!calls[0].options.headers.Authorization);assert.equal(calls[1].options.headers.Authorization,'JWT test-token');assert.equal(calls[2].url,BACK);assert.equal(calls[2].options.headers.Authorization,'test-token');assert.equal(calls.length,4);});
+test('telemetry Wh converts to kWh; demand stays watts',()=>{assert.equal(telemetry.rows[0].kwh,.25);assert.equal(Number(telemetry.last.demand),450);});
+const bad=new Octopus('secret','A-TEST',async()=>({ok:true,json:async()=>({errors:[{message:'secret echoed'}]})}));
+try{await bad.auth();assert.fail('should reject');}catch(e){test('GraphQL errors do not leak server-echoed credentials',()=>assert(!e.message.includes('secret')));}
+const pagination=new Octopus('secret','A-TEST',async()=>({ok:true,json:async()=>({results:[],next:'https://evil.test/steal'})}));
+try{await pagination.history({mpan:'123',serial:'abc'},start,event.end);assert.fail('should reject');}catch(e){test('pagination cannot exfiltrate API keys',()=>assert.equal(e.message,'Unexpected history pagination URL.'));}
+client.close();test('disconnect clears credentials and aborts requests',()=>{assert.equal(client.key,'');assert.equal(client.token,null);assert(client.controller.signal.aborted);});
+console.log(`${tests} checks passed`);

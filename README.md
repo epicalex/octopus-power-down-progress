@@ -1,0 +1,87 @@
+# Power Down
+
+A mobile-first, static Octopus Power Down tracker for GitHub Pages. No app login, backend, analytics, monetisation or notifications. Requires an Octopus account, API key and Home Mini for live data. MIT licensed; no third-party runtime packages.
+
+## Run
+
+Serve this directory over HTTP; opening index.html directly will not load browser modules.
+
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1
+```
+
+Open http://127.0.0.1:8080 and select **Try demo**, or enter your Octopus key and account number in the page. Never put credentials in the repository, chat, screenshots, URLs or issue reports.
+
+Tests require Node 18+:
+
+```sh
+npm test
+```
+
+## GitHub Pages
+
+1. Put the contents of this directory at the root of the chosen repository.
+2. Use a `main` branch, or update `.github/workflows/pages.yml` for your branch.
+3. In **Settings → Pages → Build and deployment**, select **GitHub Actions**.
+4. Push to `main` or run **Test and deploy Pages** manually.
+
+The workflow runs calculation/API tests and publishes only the five app files. All asset paths are relative, so project subpaths work. HTTPS is provided by Pages. No API key or deployment secrets need adding. Repository: [epicalex/octopus-power-down-progress](https://github.com/epicalex/octopus-power-down-progress). The workflow publishes to [GitHub Pages](https://epicalex.github.io/octopus-power-down-progress/).
+
+## What it does
+
+- Exchanges a key for a short-lived Kraken token; discovers active import meters.
+- Reads joined `TURN_DOWN` sessions separately from available events and Power Up events. Joining happens at Octopus; this app does not change enrolments.
+- Queries Home Mini half-hour telemetry for event energy and recent one-minute telemetry for current demand.
+- Converts `consumptionDelta` from Wh to kWh; keeps `demand` in W. Duplicate, null or missing buckets are unknown rather than zero.
+- Uses REST half-hour history, with pagination and origin/path checks, to calculate comparable-day baselines.
+- Shows remaining average watts, current watts, cumulative consumption against an estimated baseline, and a half-hour table.
+- Refreshes telemetry at most once per minute and events every 15 minutes; backs off after failures up to 30 minutes. Restores polling on return to the page. A reload intentionally requires the key again.
+
+## Baseline decisions
+
+For weekday events: use the previous 10 eligible weekdays, excluding bank holidays and all event days returned by Octopus. For weekend or bank-holiday events: use the previous four eligible weekend days. Match half-hour slots in **Europe/London**, not the computer's timezone. Holiday region is chosen at setup; data comes from GOV.UK. Each slot averages the same selected dates; missing or duplicate data makes that slot unavailable. Missing data is never silently replaced by older dates or zero.
+
+Cumulative baseline sums the slot averages, interpolating the active slot by elapsed time. Remaining budget is `max(0, (total baseline kWh − used kWh) × 1000 / remaining hours)`. Before the event this is the average baseline power; after the end there is no remaining budget. This whole-event budget is guidance, not a promise that every half-hour meets a reward condition.
+
+Baselines are estimates, **not official Octopus settlement**. The API may not return a complete historical event list, so some event days may remain in comparisons. The app does not apply undocumented settlement adjustments, estimate Octopoints, aggregate multiple import meters, or account for export rewards. Select the import meter enrolled in Saving Sessions; the app does not verify its campaign MPAN. Non-half-hour events are rejected explicitly. Ambiguous duplicate local times around autumn DST are withheld. Source history spans 91 days.
+
+## Home Mini detection and freshness
+
+A smart import `deviceId` is necessary but does not prove a Home Mini is installed. Missing device IDs produce an unsupported-device message. Empty, denied or absent telemetry produces an explicit unavailable/offline message. `BC_DEVICE_NOT_YET_LIVE`, when exposed as an API error code, has a specific message. Without authenticated account data, absent hardware cannot reliably be distinguished from an offline unit, permissions or API changes.
+
+Current power is hidden if the last one-minute reading is over three minutes old. Usage and budget are hidden if the last successful telemetry fetch is over 150 seconds old. Historical chart points remain visible with a stale label. A successful request does not guarantee every half-hour bucket is final: current consumption is provisional and may lag. Incomplete telemetry prevents a cumulative comparison; reconnecting can backfill the session from the API.
+
+## Security
+
+Keys, tokens, account details and consumption stay in JavaScript memory. Nothing is written to localStorage, sessionStorage, IndexedDB, cookies, caches or a service worker. Inputs are cleared on connection. Disconnect aborts requests and drops credentials and data. Navigation away clears app state. This reduces persistence but is not a guarantee of forensic erasure from browser memory.
+
+Credentials go directly to fixed Octopus HTTPS endpoints; no proxy or GitHub server receives them. Requests omit cookies, do not cache responses and suppress referrers. GraphQL string values are JSON-escaped. Response errors are sanitised so server-echoed keys cannot reach the UI. Remote data is rendered with textContent, not innerHTML. A Content Security Policy disallows third-party scripts and restricts connections to Octopus and GOV.UK. External dependencies, fonts and analytics are absent.
+
+The Octopus key has broad account access: only enter it in a trusted deployment. Anyone able to alter deployed JavaScript can read entered keys. Protect repository write access and review workflow changes. Client-side encryption with a key stored beside the ciphertext would not fix this, so persistence is deliberately omitted.
+
+## Notifications
+
+Removed at the user's request. A static GitHub Pages app cannot reliably schedule a notification while the page/browser is closed. No permission prompt, service worker, push subscription or notification code is included.
+
+## Verification and sources (11 December 2026)
+
+Verified without customer credentials:
+
+- Live public main API introspection exposes `smartMeterTelemetry(deviceId: String!, start: DateTime, end: DateTime, grouping: TelemetryGrouping)` and `account(accountNumber: String!)`.
+- Live backend introspection exposes `savingSessions`.
+- Both Octopus GraphQL endpoints responded to browser preflights with `Access-Control-Allow-Origin: *`, including authorization/content-type permission. GOV.UK bank holiday JSON also permits cross-origin access. This is an observed compatibility check, not a permanent API guarantee.
+- Query shapes cross-checked with Home Assistant Octopus Energy commit `2846b2847b043f65192ce4786ca94fdc65eea8cf`. This app is independently implemented; integration source is not bundled.
+- Browser-checked the demo, half-hour breakdown and disconnect at a 390px phone width, with no horizontal page overflow.
+- Automated fixtures cover comparable-day selection, holidays, unit conversion, missing data, budget calculation, event filtering, endpoint auth, pagination security and clearing credentials.
+
+**Not verified:** real customer authentication, account-specific Home Mini access, live session data and official settlement accuracy. A customer-key test in the local UI is still needed before calling the app production-validated.
+
+References:
+
+- [Octopus GraphQL documentation](https://developer.oegb-kraken.energy/graphql/)
+- [Smart meter telemetry fields and units](https://developer.oegb-kraken.energy/graphql/reference/objects/smartmetertelemetrytype/)
+- [Telemetry grouping](https://developer.oegb-kraken.energy/graphql/reference/enums/telemetrygrouping/)
+- [REST consumption API](https://developer.oegb-kraken.energy/guides/rest/api-endpoints/)
+- [Octopus comparable-day explanation](https://octopus.energy/help-and-faqs/articles/successful-power-down-session-weekend-happy-hours/)
+- [Home Assistant API implementation](https://github.com/BottlecapDave/HomeAssistant-OctopusEnergy/blob/2846b2847b043f65192ce4786ca94fdc65eea8cf/custom_components/octopus_energy/api_client/__init__.py)
+- [GOV.UK bank holidays](https://www.gov.uk/bank-holidays.json)
