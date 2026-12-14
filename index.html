@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=21"><script type="module" src="app.mjs?v=21"></script></head>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=22"><script type="module" src="app.mjs?v=22"></script></head>
 <body><main><header><a class="brand" href="./" aria-label="Power Down home"><span class="mark">ϟ</span> POWER DOWN</a><span class="tag">Independent tracker</span></header>
 <section id="setup"><div class="intro"><p class="eyebrow">OCTOPUS ENERGY · HOME MINI</p><h1>Use less.<br>See your progress.</h1><p>Track your Power Down event in one place.</p></div><div class="setup-grid"><form id="connect" class="card"><h2>Connect your meter</h2><p>Requires an Octopus Home Mini.</p><div id="key-entry"><label for="key">Octopus API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste API key">
 <label class="remember"><input type="checkbox" id="remember" checked>Remember on this device</label>
@@ -7,6 +7,12 @@
 <p id="status" role="status" aria-live="polite"></p>
 <section id="dashboard" hidden><div class="dashboard-head"><div><p class="eyebrow" id="mode">YOUR METER</p><h1>Your Power Down</h1></div><button id="disconnect" class="secondary">Disconnect</button></div><p id="storage-note" class="small"></p>
 <div class="selectors"><label id="meter-label" hidden>Import meter<select id="meter"></select></label><label id="event-label" hidden>Joined event<select id="event"></select></label></div><p class="small" id="meter-help" hidden>Choose the meter enrolled in Saving Sessions.</p>
+<section class="card" id="recap" hidden>
+<div class="period-heading"><span class="eyebrow">LAST POWER DOWN</span><strong id="recap-date"></strong></div>
+<h2 id="recap-title" aria-live="polite"></h2>
+<div id="recap-rows"></div>
+<p class="small" id="recap-note"></p>
+</section>
 <div id="idle" class="card" hidden><p class="eyebrow">POWER DOWN</p><h2 id="idle-title"></h2><p id="idle-copy"></p><a href="https://octopus.energy/dashboard/" target="_blank" rel="noopener noreferrer">View Saving Sessions at Octopus</a></div><div class="event-banner"><div><span id="event-state" class="pill">No joined event</span><h2 id="event-time">Waiting for your next session</h2></div><span id="countdown"></span></div><p id="data-state" role="status" class="small"></p>
 <section class="card chart-card" id="live-panel">
 <div class="period-heading"><span class="eyebrow" id="period-label">THIS HALF-HOUR</span><strong id="budget-period"></strong></div>
@@ -28,6 +34,7 @@
 </div>
 </div>
 </section>
+<button type="button" id="finish-demo" class="secondary" hidden>Preview session end</button>
 <details class="card" id="session-details"><summary>Session breakdown</summary>
 <p>Each half-hour is scored separately. Savings don’t carry over.</p>
 <p id="chart-caption" class="small"></p>

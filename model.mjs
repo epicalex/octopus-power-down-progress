@@ -177,3 +177,23 @@ export function compareOutcomes(groups){
   }
   return {state:'mixed',best:combine(high),hardest:combine(low)};
 }
+
+export function lastCompleted(events,t){
+  return events.reduce((latest,e)=>e.end<=t&&(!latest||e.end>latest.end)?e:latest,null);
+}
+
+// A partial minute or an incomplete period cannot establish a finished result.
+export function estimateResult(event,slots,data){
+  if(!slots.length||slots.length*HALF!==event.end-event.start)return null;
+  const periods=slots.map((slot,i)=>{
+    const rows=data.rows.filter(row=>row.start===slot.start);
+    const used=rows.length===1?num(rows[0].kwh):null;
+    const complete=slot.start===event.start+i*HALF&&slot.end===slot.start+HALF&&
+      data.through>=slot.end&&used!==null&&used>=0&&Number.isFinite(slot.kwh);
+    return {start:slot.start,end:slot.end,used:complete?used:null,target:slot.kwh,
+      hit:complete?slot.kwh-used>1e-9:null};
+  });
+  const hits=periods.filter(p=>p.hit).length;
+  const complete=periods.every(p=>p.hit!==null);
+  return {periods,hits,complete,status:!complete?null:hits===periods.length?'SUCCESS':hits?'PARTIAL_SUCCESS':'FAIL'};
+}

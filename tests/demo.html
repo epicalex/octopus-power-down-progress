@@ -70,7 +70,61 @@ document.querySelector('iframe').onload = async function () {
       result.textContent = 'Tooltip failed';
       return;
     }
+    get('finish-demo').click();
+    if (get('recap').hidden || get('recap-rows').children.length !== 2 ||
+        !get('recap-title').textContent.includes('1 of 2') ||
+        !get('recap-note').textContent.includes('estimate') ||
+        !get('current-power').hidden || get('idle-title').textContent !== 'No Power Down booked') {
+      result.textContent = 'End-of-session recap failed';
+      return;
+    }
     get('disconnect').click();
+  }
+  // Simulate opening the page five minutes after a session without live state.
+  const win=this.contentWindow;
+  const start=Date.parse('2026-12-11T17:00:00Z'),end=start+3600000;
+  const iso=t=>new Date(t).toISOString();
+  let clock=end+300000,settled=false,queries=0;
+  win.Date.now=()=>clock;
+  win.fetch=async (url,options)=>{
+    const query=JSON.parse(options.body||'{}').query||'';
+    const gql=data=>Response.json({data});
+    if(query.includes('obtainKrakenToken'))return gql({obtainKrakenToken:{token:'fixture'}});
+    if(query.includes('viewer'))return gql({viewer:{accounts:[{number:'test'}]}});
+    if(query.includes('electricityAgreements'))return gql({account:{electricityAgreements:[{
+      meterPoint:{direction:'IMPORT',mpan:'test',meters:[{serialNumber:'fixture',smartImportElectricityMeter:{deviceId:'sample'}}]}
+    }]}});
+    if(query.includes('savingSessions'))return gql({savingSessions:{events:[],account:{
+      hasJoinedCampaign:true,joinedEvents:[{eventId:1,eventType:'TURN_DOWN',startAt:iso(start),
+        endAt:iso(end),resultsStatus:settled?'SUCCESS':'CALCULATING',rewardGivenInOctoPoints:settled?48:null}]
+    }}});
+    if(String(url).includes('bank-holidays'))return Response.json({'england-and-wales':{events:[]}});
+    if(String(url).includes('consumption/'))return Response.json({results:Array.from({length:40},(_,i)=>{
+      const t=start-(1+Math.floor(i/2))*86400000+(i%2)*1800000;
+      return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:.3};
+    })});
+    if(query.includes('smartMeterTelemetry')&&query.includes(iso(end))){
+      queries++;
+      return gql({recent:Array.from({length:60},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?5:15}))});
+    }
+    throw new Error('Unexpected test request');
+  };
+  get('remember').checked=false;
+  get('key').value='sample';
+  get('connect').requestSubmit();
+  const tick=()=>new Promise(resolve=>setTimeout(resolve,50));
+  await tick();
+  if(queries!==1||get('recap').hidden||!get('recap-title').textContent.includes('1 of 2')){
+    result.textContent='Return after session failed';
+    return;
+  }
+  settled=true;
+  clock+=61000;
+  get('refresh').click();
+  await tick();
+  if(queries!==1||get('recap-title').textContent!=='Full success'||!get('recap-note').textContent.includes('48 Octopoints')){
+    result.textContent='Confirmed result failed';
+    return;
   }
   result.textContent = 'PASS';
 };

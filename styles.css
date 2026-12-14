@@ -100,3 +100,11 @@
 #patterns #insights>p{color:var(--text);padding:3px 0;grid-column:1/-1}
 #patterns #pattern-note{margin:18px 0 0}
 @media(min-width:650px){#insights:has(section){grid-template-columns:repeat(2,minmax(0,1fr))}}
+#recap{margin-top:22px}
+#recap .period-heading{flex-wrap:wrap}
+#recap h2{color:var(--tone,var(--text))}
+#recap-rows div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}
+#recap-rows strong{color:var(--tone,var(--muted))}
+#recap-note{margin:14px 0 0}
+#finish-demo{margin:0 0 18px}
+@media(max-width:600px){#recap{padding:18px 14px}}

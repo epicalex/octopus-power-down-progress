@@ -1,5 +1,5 @@
 import {demoHistory} from '../demo.mjs';
-import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -242,5 +242,23 @@ test('insights handle sparse history, close rates and exact ties',()=>{
   assert.deepEqual(tied.best.labels,['Mon','Tue']);
   assert.equal(tied.best.total,15);
   assert.equal(tied.best.full,12);
+});
+test('recap selects the most recent finished session at the boundary and on return',()=>{
+  const earlier={start:start-HALF,end:start},next={start:event.end,end:event.end+HALF};
+  assert.equal(lastCompleted([event],event.end-1),null);
+  assert.equal(lastCompleted([event,earlier,next],event.end),event);
+  assert.equal(lastCompleted([next,event,earlier],event.end+300000),event);
+});
+test('recap scores each complete half-hour independently',()=>{
+  const recap=(a,b,through=event.end)=>estimateResult(event,slots,{through,rows:[{start,kwh:a},{start:start+HALF,kwh:b}]});
+  assert.equal(recap(.1,.2).status,'SUCCESS');
+  assert.equal(recap(.1,.5).status,'PARTIAL_SUCCESS');
+  assert.equal(recap(.6,.4).status,'FAIL');
+  const late=recap(.1,.2,event.end-60000);
+  assert.equal(late.status,null);
+  assert.equal(late.periods[0].hit,true);
+  assert.equal(late.periods[1].hit,null);
+  assert.equal(recap(.1,null).status,null);
+  assert.equal(estimateResult(event,[],{rows:[],through:event.end}),null);
 });
 console.log(`${tests} checks passed`);
