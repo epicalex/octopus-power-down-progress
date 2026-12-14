@@ -1,5 +1,5 @@
 import {Octopus} from './api.mjs?v=3';
-import {HALF,baseline,progress,normalizeEvents,num,outcome} from './model.mjs?v=3';
+import {HALF,baseline,progress,normalizeEvents,num,outcome,sessionSummary} from './model.mjs?v=4';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -28,7 +28,7 @@ function reset(){
   $('key').value='';$('account').replaceChildren();
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent='Connect';
-  ['meter','event','breakdown','chart'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  ['meter','event','breakdown','chart','saved-total','saving-count','success-title','success-bar','success-key'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){
   $('setup').hidden=true;$('dashboard').hidden=false;
@@ -37,9 +37,37 @@ function showDashboard(){
   $('meter-label').hidden=$('meter-help').hidden=meters.length<=1;
   render();
 }
+function renderSummary(past){
+  const {counts,classified,total,reported}=sessionSummary(past);
+  $('saved-total').textContent=total===null?'—':total.toFixed(3)+' kWh';
+  $('saving-count').textContent=reported?'Rewarded energy · '+reported+' of '+past.length+' sessions':'No energy reported';
+  const bar=$('success-bar'),legend=$('success-key');
+  bar.replaceChildren();legend.replaceChildren();
+  bar.toggleAttribute('hidden',!classified);
+  $('success-title').textContent=classified?'Session success · '+classified+' of '+past.length+' sessions':'No confirmed outcomes yet';
+  if(!classified)return;
+  let offset=0;
+  const percent=new Intl.NumberFormat('en-GB',{style:'percent',maximumFractionDigits:1});
+  for(const [state,label] of [['SUCCESS','Full'],['PARTIAL_SUCCESS','Partial'],['FAIL','Unsuccessful']]){
+    const share=counts[state]/classified;
+    const segment=document.createElementNS('http://www.w3.org/2000/svg','rect');
+    segment.setAttribute('x',offset);
+    segment.setAttribute('width',share*100);
+    segment.setAttribute('height',1);
+    segment.setAttribute('class',state);
+    bar.append(segment);
+    offset+=share*100;
+    const item=document.createElement('div'),value=document.createElement('strong');
+    item.className=state;
+    value.textContent=percent.format(share);
+    item.append(label,value);
+    legend.append(item);
+  }
+}
 function historyList(){
   const past=events.filter(e=>e.end<=now()).reverse();
   $('past').hidden=!past.length;
+  renderSummary(past);
   $('more').hidden=past.length<=5;
   $('more').textContent=expanded?'Show fewer':'Show all ('+past.length+')';
   $('results').replaceChildren();
@@ -207,7 +235,10 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('pagehide',reset);
 $('demo').addEventListener('click',()=>{
   reset();demo=true;demoNow=Date.parse('2026-12-11T17:23:00Z');
-  selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};events=[{id:'past',start:selected.start-86400000,end:selected.end-86400000,resultsStatus:'SUCCESS',rewarded:0.34,points:68},selected];allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
+  selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};events=['FAIL','SUCCESS','PARTIAL_SUCCESS','SUCCESS'].map((resultsStatus,i)=>({
+    id:'past'+i,start:selected.start-(4-i)*86400000,end:selected.end-(4-i)*86400000,
+    resultsStatus,rewarded:[0,0.173913,0.1860465,0.3888889][i],points:[0,16,24,56][i]
+  })).concat(selected);allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
   $('meter').replaceChildren();option($('meter'),0,'Sample meter');populateEvents();
   slots=[{start:selected.start,end:selected.start+HALF,kwh:.48,samples:Array.from({length:10},()=>({kwh:.48}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
   live={rows:[{start:selected.start,kwh:.142}],last:{readAt:new Date(demoNow-30000).toISOString(),demand:370},fetchedAt:demoNow};showDashboard();render();

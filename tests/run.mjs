@@ -1,4 +1,4 @@
-import {outcome} from '../model.mjs';
+import {outcome,sessionSummary} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK} from '../api.mjs';
@@ -61,6 +61,20 @@ test('joined outcomes preserve zero, pending and unavailable rewards',()=>{
     resultsStatus,rewardGivenInOctoPoints:[42,0,0,null,null][i],energyDeltaKwh:i===0?0.25:null
   }));
   assert.deepEqual(normalizeEvents({account:{joinedEvents}}).joined.map(outcome),
-    ['Successful · 0.25 kWh rewarded · 42 Octopoints','Results pending','Unsuccessful · 0 Octopoints','Missing readings','Results unavailable']);
+    ['Successful · 0.250 kWh rewarded · 42 Octopoints','Results pending','Unsuccessful · 0 Octopoints','Missing readings','Results unavailable']);
+});
+test('summary uses unrounded energy and excludes pending and missing results from success rates',()=>{
+  const past=['SUCCESS','PARTIAL_SUCCESS','SUCCESS','FAIL','CALCULATING','MISSING_READINGS',null].map((resultsStatus,i)=>({
+    resultsStatus,rewarded:[0.3888888888888889,0.18604651162790697,0.3888888888888889,0,1,1,null][i]
+  }));
+  const summary=sessionSummary(past);
+  assert.equal(outcome(past[0]),'Successful · 0.389 kWh rewarded');
+  assert.deepEqual(summary.counts,{SUCCESS:2,PARTIAL_SUCCESS:1,FAIL:1});
+  assert.equal(summary.classified,4);
+  assert.equal(summary.reported,4);
+  assert.equal(summary.total.toFixed(3),'0.964');
+  assert.equal(sessionSummary(past.slice(4)).total,null);
+  assert.equal(sessionSummary([past[3]]).total,0);
+  assert.equal(sessionSummary([{resultsStatus:'SUCCESS',rewarded:.0004},{resultsStatus:'SUCCESS',rewarded:.0004}]).total.toFixed(3),'0.001');
 });
 console.log(`${tests} checks passed`);

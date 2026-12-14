@@ -64,9 +64,25 @@ export function outcome(e) {
   const details=[];
   if(labels[state])details.push(labels[state]);
   if(state!=='MISSING_READINGS'){
-    if(e.rewarded!==null && e.rewarded!==undefined)details.push(e.rewarded+' kWh rewarded');
+    if(e.rewarded!==null && e.rewarded!==undefined)details.push(e.rewarded.toFixed(3)+' kWh rewarded');
     if(e.points!=null)details.push(e.points.toLocaleString('en-GB')+' Octopoints');
     else if(e.pence!=null)details.push('£'+(e.pence/100).toFixed(2));
   }
   return details.join(' · ')||'Results unavailable';
+}
+
+export function sessionSummary(past) {
+  const counts={SUCCESS:0,PARTIAL_SUCCESS:0,FAIL:0};
+  let total=null, classified=0, reported=0;
+  for(const e of past){
+    if(Object.hasOwn(counts,e.resultsStatus)){
+      counts[e.resultsStatus]++;
+      classified++;
+    }
+    if(Number.isFinite(e.rewarded) && !['CALCULATING','UPCOMING','MISSING_READINGS'].includes(e.resultsStatus)){
+      total=(total??0)+e.rewarded;
+      reported++;
+    }
+  }
+  return {counts,classified,total,reported};
 }
