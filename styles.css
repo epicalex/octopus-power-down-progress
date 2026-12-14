@@ -6,10 +6,6 @@
 #idle{background:linear-gradient(115deg,#193839,#19253b);border-color:#38776b}
 #idle h2{font-size:clamp(24px,4vw,32px)}
 #idle a{display:inline-block;padding:10px 0}
-#results{margin:0;padding:0;list-style:none}
-#results li{display:grid;gap:4px;border-top:1px solid var(--border);padding:15px 0}
-#results span{color:var(--muted);font-size:14px}
-#results strong{font-weight:600}
 #dashboard.idle .event-banner,#dashboard.idle .metric:not(.current),#dashboard.idle .chart-card,#dashboard.idle details,#dashboard.idle .actions a{display:none}
 #dashboard.idle .metrics{display:block}
 #dashboard.idle .current{display:grid;grid-template-columns:1fr auto;align-items:center}
@@ -18,7 +14,6 @@
 #dashboard.upcoming .chart-card,#dashboard.upcoming .used-card{display:none}
 #dashboard.upcoming .metrics{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 #dashboard .dashboard-head button{flex-shrink:0;max-width:42%}
-@media(min-width:680px){#results li{grid-template-columns:1fr 1.5fr;align-items:center}#results strong{text-align:right}}
 .overview{display:grid;gap:18px;margin:20px 0 26px;font-variant-numeric:tabular-nums}
 .overview p{margin:0}
 #saved-total{font-size:clamp(27px,5vw,36px);letter-spacing:-.035em;color:var(--mint)}
@@ -29,3 +24,26 @@
 #success-key div:before{content:'';display:inline-block;width:8px;height:8px;background:var(--tone);border-radius:50%;margin-right:5px}
 #success-key strong{display:block;font-size:18px;color:var(--text)}
 @media(min-width:720px){.overview{grid-template-columns:1fr 1.6fr;gap:36px;align-items:center}}
+
+#history{font-variant-numeric:tabular-nums}
+#history th,#history td{padding:13px 6px}
+#history th{padding-block:2px}
+#history :is(th,td):first-child{padding-left:0}
+#history :is(th,td):last-child{padding-right:0}
+#history :is(th,td):nth-last-child(-n+2){text-align:right}
+#history button{min-height:44px;width:auto;margin:0;padding:0;background:none;color:inherit;font-size:inherit;letter-spacing:normal}
+#history button:focus-visible{outline-offset:-2px}
+#history button:after{content:'↕';margin-left:4px}
+#history [aria-sort] button{color:var(--mint)}
+#history [aria-sort=descending] button:after{content:'↓'}
+#history [aria-sort=ascending] button:after{content:'↑'}
+#history small{display:block;color:var(--muted);font-size:13px}
+.outcome{color:var(--tone,var(--muted));font-weight:600}
+.compact{display:none}
+@media(max-width:600px){
+  #past{padding:18px 14px}
+  #history th,#history td{padding-inline:3px}
+  #history th{font-size:13px}
+  #history .result-column{display:none}
+  #history .compact{display:block;font-size:13px;white-space:normal}
+}

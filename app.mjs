@@ -1,5 +1,5 @@
 import {Octopus} from './api.mjs?v=3';
-import {HALF,baseline,progress,normalizeEvents,num,outcome,sessionSummary} from './model.mjs?v=4';
+import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary} from './model.mjs?v=5';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -20,6 +20,7 @@ function disconnect(){
   reset();
 }
 function reset(){
+  sortKey='start';descending=true;
   expanded=false;sessionsFailed=false;enrolled=false;
   $('results').replaceChildren();$('past').hidden=true;$('storage-note').textContent='';
   $('forget').hidden=!saved;$('refresh').disabled=false;
@@ -28,7 +29,7 @@ function reset(){
   $('key').value='';$('account').replaceChildren();
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent='Connect';
-  ['meter','event','breakdown','chart','saved-total','saving-count','success-title','success-bar','success-key'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','success-key'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){
   $('setup').hidden=true;$('dashboard').hidden=false;
@@ -38,13 +39,12 @@ function showDashboard(){
   render();
 }
 function renderSummary(past){
-  const {counts,classified,total,reported}=sessionSummary(past);
+  const {counts,classified,total}=sessionSummary(past);
   $('saved-total').textContent=total===null?'—':total.toFixed(3)+' kWh';
-  $('saving-count').textContent=reported?'Rewarded energy · '+reported+' of '+past.length+' sessions':'No energy reported';
   const bar=$('success-bar'),legend=$('success-key');
   bar.replaceChildren();legend.replaceChildren();
   bar.toggleAttribute('hidden',!classified);
-  $('success-title').textContent=classified?'Session success · '+classified+' of '+past.length+' sessions':'No confirmed outcomes yet';
+  $('success-title').textContent=classified?'Session success':'No confirmed outcomes yet';
   if(!classified)return;
   let offset=0;
   const percent=new Intl.NumberFormat('en-GB',{style:'percent',maximumFractionDigits:1});
@@ -64,18 +64,50 @@ function renderSummary(past){
     legend.append(item);
   }
 }
+let sortKey='start',descending=true;
+const sortButtons=document.querySelectorAll('#history button[data-sort]');
+for(const button of sortButtons){
+  button.onclick=()=>{
+    descending=sortKey===button.dataset.sort?!descending:true;
+    sortKey=button.dataset.sort;
+    historyList();
+  };
+}
 function historyList(){
   const past=events.filter(e=>e.end<=now()).reverse();
   $('past').hidden=!past.length;
   renderSummary(past);
   $('more').hidden=past.length<=5;
   $('more').textContent=expanded?'Show fewer':'Show all ('+past.length+')';
+  for(const button of sortButtons){
+    const th=button.closest('th');
+    if(button.dataset.sort===sortKey)th.setAttribute('aria-sort',descending?'descending':'ascending');
+    else th.removeAttribute('aria-sort');
+  }
+  const rows=historyRows(past,sortKey,descending);
   $('results').replaceChildren();
-  for(const e of past.slice(0,expanded?past.length:5)){
-    const row=document.createElement('li'),when=document.createElement('span'),result=document.createElement('strong');
-    when.textContent=new Date(e.start).toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric'})+' · '+time(e.start)+'–'+time(e.end);
-    result.textContent=outcome(e);
-    row.append(when,result);$('results').append(row);
+  for(const e of rows.slice(0,expanded?rows.length:5)){
+    const row=$('results').insertRow();
+    const when=row.insertCell(),result=row.insertCell(),energy=row.insertCell(),points=row.insertCell();
+    when.textContent=new Date(e.start).toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric'});
+    const period=document.createElement('small');
+    period.textContent=time(e.start)+'–'+time(e.end);
+    when.append(period);
+    const badge=document.createElement('span');
+    badge.className='outcome '+(e.resultsStatus||'');
+    badge.textContent=e.label;
+    result.className='result-column';
+    result.append(badge);
+    const compact=badge.cloneNode(true);
+    compact.classList.add('compact');
+    when.append(compact);
+    energy.textContent=e.rewarded==null?'—':e.rewarded.toFixed(3);
+    points.textContent=e.points==null?'—':e.points.toLocaleString('en-GB');
+    if(e.points==null&&e.pence!=null){
+      const cash=document.createElement('small');
+      cash.textContent='£'+(e.pence/100).toFixed(2);
+      points.append(cash);
+    }
   }
 }
 $('more').onclick=()=>{expanded=!expanded;historyList();};

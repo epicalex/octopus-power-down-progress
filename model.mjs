@@ -57,23 +57,26 @@ export function normalizeEvents(data) {
   return {all:(data.events||[]).map(map).filter(valid),joined:((data.account||{}).joinedEvents||[]).map(map).filter(valid).filter(e=>e.type==='TURN_DOWN').sort((a,b)=>a.start-b.start)};
 }
 
-export function outcome(e) {
-  const labels={SUCCESS:'Successful',PARTIAL_SUCCESS:'Partial success',FAIL:'Unsuccessful',MISSING_READINGS:'Missing readings'};
-  const state=e.resultsStatus;
-  if(state==='CALCULATING'||state==='UPCOMING')return 'Results pending';
-  const details=[];
-  if(labels[state])details.push(labels[state]);
-  if(state!=='MISSING_READINGS'){
-    if(e.rewarded!==null && e.rewarded!==undefined)details.push(e.rewarded.toFixed(3)+' kWh rewarded');
-    if(e.points!=null)details.push(e.points.toLocaleString('en-GB')+' Octopoints');
-    else if(e.pence!=null)details.push('£'+(e.pence/100).toFixed(2));
-  }
-  return details.join(' · ')||'Results unavailable';
+const resultLabels={
+  SUCCESS:'Full', PARTIAL_SUCCESS:'Partial', FAIL:'Unsuccessful',
+  MISSING_READINGS:'Missing readings', CALCULATING:'Pending', UPCOMING:'Pending'
+};
+export function historyRows(events,key,descending){
+  const rows=events.map(e=>{
+    const waiting=['CALCULATING','UPCOMING','MISSING_READINGS'].includes(e.resultsStatus);
+    return {...e, label:resultLabels[e.resultsStatus]??'Unavailable',
+      rewarded:waiting?null:e.rewarded,points:waiting?null:e.points,pence:waiting?null:e.pence};
+  });
+  return rows.sort((a,b)=>{
+    // Keep unreported values last in either direction, then use newest first for ties.
+    if((a[key]==null)!==(b[key]==null))return a[key]==null?1:-1;
+    return (descending?b[key]-a[key]:a[key]-b[key]) || b.start-a.start;
+  });
 }
 
 export function sessionSummary(past) {
   const counts={SUCCESS:0,PARTIAL_SUCCESS:0,FAIL:0};
-  let total=null, classified=0, reported=0;
+  let total=null, classified=0;
   for(const e of past){
     if(Object.hasOwn(counts,e.resultsStatus)){
       counts[e.resultsStatus]++;
@@ -81,8 +84,7 @@ export function sessionSummary(past) {
     }
     if(Number.isFinite(e.rewarded) && !['CALCULATING','UPCOMING','MISSING_READINGS'].includes(e.resultsStatus)){
       total=(total??0)+e.rewarded;
-      reported++;
     }
   }
-  return {counts,classified,total,reported};
+  return {counts,classified,total};
 }

@@ -1,4 +1,4 @@
-import {outcome,sessionSummary} from '../model.mjs';
+import {historyRows,sessionSummary} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK} from '../api.mjs';
@@ -60,18 +60,26 @@ test('joined outcomes preserve zero, pending and unavailable rewards',()=>{
     eventId:i,eventType:'TURN_DOWN',startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),
     resultsStatus,rewardGivenInOctoPoints:[42,0,0,null,null][i],energyDeltaKwh:i===0?0.25:null
   }));
-  assert.deepEqual(normalizeEvents({account:{joinedEvents}}).joined.map(outcome),
-    ['Successful · 0.250 kWh rewarded · 42 Octopoints','Results pending','Unsuccessful · 0 Octopoints','Missing readings','Results unavailable']);
+  const rows=historyRows(normalizeEvents({account:{joinedEvents}}).joined,'start',true);
+  assert.deepEqual(rows.map(e=>[e.label,e.points]),[['Full',42],['Pending',null],['Unsuccessful',0],['Missing readings',null],['Unavailable',null]]);
+});
+test('sorts the complete history numerically with missing results last in either direction',()=>{
+  const events=[{start:1,points:100,rewarded:0.9},{start:3,points:9,rewarded:10},{start:2,points:0,rewarded:0},{start:4,resultsStatus:'CALCULATING',points:0,rewarded:0}];
+  const order=(key,desc)=>historyRows(events,key,desc).map(e=>e.start);
+  assert.deepEqual(order('start',true),[4,3,2,1]);
+  assert.deepEqual(order('start',false),[1,2,3,4]);
+  assert.deepEqual(order('points',true),[1,3,2,4]);
+  assert.deepEqual(order('points',false),[2,3,1,4]);
+  assert.deepEqual(order('rewarded',true),[3,1,2,4]);
+  assert.deepEqual(order('rewarded',false),[2,1,3,4]);
 });
 test('summary uses unrounded energy and excludes pending and missing results from success rates',()=>{
   const past=['SUCCESS','PARTIAL_SUCCESS','SUCCESS','FAIL','CALCULATING','MISSING_READINGS',null].map((resultsStatus,i)=>({
     resultsStatus,rewarded:[0.3888888888888889,0.18604651162790697,0.3888888888888889,0,1,1,null][i]
   }));
   const summary=sessionSummary(past);
-  assert.equal(outcome(past[0]),'Successful · 0.389 kWh rewarded');
   assert.deepEqual(summary.counts,{SUCCESS:2,PARTIAL_SUCCESS:1,FAIL:1});
   assert.equal(summary.classified,4);
-  assert.equal(summary.reported,4);
   assert.equal(summary.total.toFixed(3),'0.964');
   assert.equal(sessionSummary(past.slice(4)).total,null);
   assert.equal(sessionSummary([past[3]]).total,0);
