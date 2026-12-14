@@ -1,3 +1,4 @@
+import {demoHistory} from '../demo.mjs';
 import {historyRows,sessionSummary,updateBookings,outcomeGroups} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
@@ -209,5 +210,16 @@ test('UK start day and hour count settled sessions once across BST and GMT',()=>
   const hours=outcomeGroups(past,true);
   assert.deepEqual(hours.map(g=>g.label),['00:00','18:00']);
   assert.deepEqual(hours[0].counts,{SUCCESS:1,PARTIAL_SUCCESS:1,FAIL:0});
+});
+test('demo covers a year with mixed outcomes for every day and start hour',()=>{
+  const past=demoHistory();
+  assert.equal(past.length,59);
+  assert.equal(sessionSummary(past).classified,58);
+  assert(past.at(-1).start-past[0].start>340*86400000);
+  for(const byHour of [false,true]){
+    const groups=outcomeGroups(past,byHour);
+    assert.equal(groups.length,byHour?4:7);
+    for(const g of groups)assert(Object.values(g.counts).every(n=>n>0));
+  }
 });
 console.log(`${tests} checks passed`);

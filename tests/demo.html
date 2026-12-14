@@ -16,51 +16,47 @@ document.querySelector('iframe').onload = async function () {
     }
     get('demo').click();
     if (result.textContent !== 'Running') return;
-    if (get('share-PARTIAL_SUCCESS')?.textContent !== '25%' ||
-        get('results').rows.length !== 4 || !get('partial-tip').hidden) {
+    if (get('share-PARTIAL_SUCCESS')?.textContent !== '17.2%' ||
+        get('results').rows.length !== 5 || !get('partial-tip').hidden) {
       result.textContent = 'Demo summary failed';
       return;
     }
+    get('more').click();
+    if (get('results').rows.length !== 59 || !get('results').rows[0].textContent.includes('Pending')) {
+      result.textContent = 'Expanded demo history failed';
+      return;
+    }
+    get('more').click();
     const chart = get('chart');
-    const traces = chart.querySelectorAll('polyline');
-    if (traces.length !== 1 || traces[0].points.length !== 14 ||
-        !chart.textContent.includes('Target 0.420 kWh') || !chart.textContent.includes('Projected 0.865 kWh') ||
-        !chart.textContent.includes('17:30') || chart.textContent.includes('17:00') ||
-        !get('forecast-note').textContent.includes('0.253 kWh') || get('session-details').open) {
-      result.textContent = 'Half-hour chart failed';
+    const [baseline,usage] = chart.querySelectorAll('polyline');
+    const points = baseline.points;
+    if (points.length !== 3 || usage.points.length !== 44 ||
+        points[0].y-points[1].y <= points[1].y-points[2].y ||
+        !['17:00','17:30','18:00','0.4','0.8'].every(label=>chart.textContent.includes(label)) ||
+        !get('total').textContent.includes('1.060')) {
+      result.textContent = 'Session chart failed';
       return;
     }
     const projection = chart.querySelector('[data-forecast]');
-    const target = chart.querySelector('[data-target]');
-    const latest = traces[0].points[13];
-    if (!projection || !target || projection.y2.baseVal.value > target.y1.baseVal.value - 30 ||
+    const latest = usage.points[43];
+    if (!projection || projection.y2.baseVal.value >= points[2].y ||
         Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
         Math.abs(projection.y1.baseVal.value-latest.y)>.01 ||
         !get('comparison').textContent.includes('1,571 W') ||
+        !get('forecast-note').textContent.includes('1.206 kWh') ||
         get('saving-prompt').hidden || !get('saving-target').textContent.includes('590 W until 18:00')) {
       result.textContent = 'Projection failed';
       return;
     }
-    const details = get('session-details');
-    const opened = new Promise(resolve=>details.addEventListener('toggle',resolve,{once:true}));
-    details.open = true;
-    await opened;
-    const session = get('session-chart').querySelectorAll('polyline');
-    if (session.length !== 2 || session[0].points.length !== 3 || session[1].points.length !== 44 ||
-        session[1].points[31].y >= session[1].points[30].y || !get('total').textContent.includes('0.900') ||
-        get('session-chart').querySelector('[data-forecast]')) {
-      result.textContent = 'Session breakdown failed';
-      return;
-    }
     get('patterns').open = true;
     get('by-hour').click();
-    if (get('pattern-rows').rows.length !== 2 || get('pattern-total').rows[0].cells[2].textContent !== '50%') {
+    if (get('pattern-rows').rows.length !== 4 || get('pattern-total').rows[0].cells[2].textContent !== '58.6%') {
       result.textContent = 'Hour breakdown failed';
       return;
     }
     get('by-day').click();
     get('dashboard').classList.add('idle');
-    if (!get('patterns').offsetWidth || get('pattern-rows').rows.length !== 4) {
+    if (!get('patterns').offsetWidth || get('pattern-rows').rows.length !== 7) {
       result.textContent = 'Idle weekday breakdown failed';
       return;
     }

@@ -1,3 +1,4 @@
+import {demoHistory} from './demo.mjs?v=20';
 import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
 import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=16';
 const $=id=>document.getElementById(id);
@@ -53,7 +54,7 @@ function reset(){
   $('pattern-rows').replaceChildren();
   $('pattern-total').replaceChildren();
   $('success-key').hidden=true;
-  ['meter','event','breakdown','chart','session-chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){
   $('setup').hidden=true;$('dashboard').hidden=false;
@@ -194,48 +195,6 @@ function populateEvents(){
   historyList();
 }
 function meter(){return meters[Number($('meter').value)];}
-function drawPeriod(period,forecast){
-  const svg=$('chart'),note=$('forecast-note');
-  svg.replaceChildren();
-  note.textContent='';
-  $('period-plot').hidden=!period||period.used===null||!isActive(now());
-  if($('period-plot').hidden)return;
-  const width=Math.max(220,svg.clientWidth),left=6,right=width-6,bottom=184;
-  svg.setAttribute('viewBox',`0 0 ${width} 214`);
-  const add=svgWriter(svg);
-  const projected=forecast?period.used+forecast.extra:null;
-  svg.setAttribute('aria-label',[
-    'Usage from '+time(period.start)+' to '+time(period.end),
-    period.kwh!==null?'Estimated target '+period.kwh.toFixed(3)+' kWh':'Target unavailable',
-    projected!==null?'Projected '+projected.toFixed(3)+' kWh':'Projection unavailable'
-  ].join('. '));
-  const scale=Math.max(.01,period.kwh??0,period.used,projected??0);
-  const y=kwh=>bottom-140*kwh/scale;
-  const end=left+(right-left)*(period.until-period.start)/HALF;
-  const points=period.trace.map((v,i)=>`${left+(end-left)*i/(period.trace.length-1)},${y(v)}`).join(' ');
-  const energy=v=>v.toFixed(3)+' kWh';
-  add('line',{x1:left,x2:right,y1:bottom,y2:bottom,stroke:'#515c7c'});
-  add('polygon',{points:points+` ${end},${bottom}`,fill:'#96f7d1',opacity:.08});
-  if(period.kwh!==null){
-    const level=y(period.kwh);
-    add('line',{'data-target':'',x1:left,x2:right,y1:level,y2:level,stroke:'#c2b5ff','stroke-width':2,'stroke-dasharray':'3 4'});
-    add('text',{x:left,y:level-9,class:'target label'},'Target '+energy(period.kwh));
-  }
-  add('polyline',{points,fill:'none',stroke:'#96f7d1','stroke-width':3,'stroke-linejoin':'round'});
-  if(forecast){
-    const colour=forecast.delta>=0?'#ffce7a':'#96f7d1';
-    add('line',{'data-forecast':'',x1:end,x2:right,y1:y(period.used),y2:y(projected),stroke:colour,'stroke-width':3,'stroke-dasharray':'6 5'});
-    add('circle',{cx:right,cy:y(projected),r:5,fill:'#1a2038',stroke:colour,'stroke-width':2.5});
-    const nearTarget=Math.abs(y(period.kwh)-y(projected))<22 && width<310;
-    add('text',{x:right,y:y(projected)-(nearTarget?29:10),'text-anchor':'end',class:'label projected'},'Projected '+energy(projected));
-  }
-  add('circle',{cx:end,cy:y(period.used),r:5,fill:'#96f7d1'});
-  add('text',{x:left,y:207},time(period.start));
-  add('text',{x:right,y:207,'text-anchor':'end'},time(period.end));
-  if(end-left>54&&right-end>54)add('text',{x:end,y:207,'text-anchor':'middle'},time(period.until));
-  note.textContent=energy(period.used)+' used by '+time(period.until)+'.';
-  if(forecast)note.textContent+=' Dashed line assumes '+forecast.watts.toLocaleString('en-GB')+' W.';
-}
 function svgWriter(svg){
   return (name,attrs,text)=>{
     const el=document.createElementNS('http://www.w3.org/2000/svg',name);
@@ -244,10 +203,13 @@ function svgWriter(svg){
     svg.append(el);
   };
 }
-$('session-details').ontoggle=()=>{if($('session-details').open)render()};
-function drawSession(result){
-  if(!$('session-details').open)return;
-  const svg=$('session-chart'),width=Math.max(220,svg.clientWidth),right=width-12;
+function drawSession(result,forecast){
+  $('period-plot').hidden=!isActive(now());
+  if($('period-plot').hidden)return;
+  const note=$('forecast-note');
+  note.textContent='';
+  $('forecast-key').hidden=true;
+  const svg=$('chart'),width=Math.max(220,svg.clientWidth),right=width-10;
   svg.replaceChildren();
   svg.setAttribute('viewBox',`0 0 ${width} 260`);
   const add=svgWriter(svg);
@@ -255,13 +217,20 @@ function drawSession(result){
   const {periods,current}=result;
   const lines=cumulativeLines(periods);
   const last=lines.usage.at(-1);
-  const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,last.kwh)*1.05*25)/25;
-  const left=44,step=(right-left)/periods.length,y=v=>212-v/max*185;
+  // Only project from an unbroken session total. The power budget is still per period.
+  const projected=forecast&&last.time===current.until?last.kwh+forecast.extra:null;
+  const peak=Math.max(.1,lines.baseline.at(-1).kwh,last.kwh,projected??0);
+  const unit=10**Math.floor(Math.log10(peak/4));
+  const tick=Math.ceil(peak*1.05/(4*unit))*unit;
+  const max=tick*4;
+
+  svg.setAttribute('aria-label','Session usage in kWh. Estimated baseline: '+lines.baseline.map(p=>time(p.time)+' '+p.kwh.toFixed(3)).join(', '));
+  const left=40,step=(right-left)/periods.length,y=v=>212-v/max*185;
   const tickEvery=Math.ceil(60/step);
   for(let i=0;i<=4;i++){
     const value=max*i/4;
     add('line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'#343d5c'});
-    add('text',{x:left-8,y:y(value)+4,'text-anchor':'end'},value.toFixed(2));
+    add('text',{x:left-8,y:y(value)+4,'text-anchor':'end'},value.toFixed(tick>=.1?1:2));
   }
   periods.forEach((p,i)=>{
     const x=left+i*step;
@@ -272,18 +241,26 @@ function drawSession(result){
     }
   });
   const x=t=>left+step*(t-selected.start)/HALF;
-  function plot(series,stroke,dashed=false){
+  function plot(series,stroke){
     if(series.length<2)return;
     const points=series.map(p=>`${x(p.time)},${y(p.kwh)}`).join(' ');
-    add('polyline',{points,fill:'none',stroke,'stroke-width':3,'stroke-linejoin':'round',
-      ...(dashed?{'stroke-dasharray':'7 6'}:{})});
-    const last=series.at(-1);
-    if(!dashed)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:stroke});
+    add('polyline',{points,fill:'none',stroke,'stroke-width':3,'stroke-linejoin':'round'});
   }
-  plot(lines.baseline,'#ff87b5',true);
+  plot(lines.baseline,'#ff758a');
+  for(const p of lines.baseline){
+    add('circle',{cx:x(p.time),cy:y(p.kwh),r:4,fill:'#ff758a'});
+  }
   plot(lines.usage,'#96f7d1');
+  if(projected!==null){
+    $('forecast-key').hidden=false;
+    const end=x(current.end);
+    add('line',{'data-forecast':'',x1:x(last.time),x2:end,y1:y(last.kwh),y2:y(projected),stroke:'#ffce7a','stroke-width':3,'stroke-dasharray':'6 5'});
+    add('circle',{cx:end,cy:y(projected),r:5,fill:'#1a2038',stroke:'#ffce7a','stroke-width':2.5});
+    note.textContent=`At ${forecast.watts.toLocaleString('en-GB')} W, you’ll reach ${projected.toFixed(3)} kWh by ${time(current.end)}.`;
+  }
+  if(lines.usage.length>1)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:'#96f7d1'});
   if(periods.some(p=>p.until>p.start&&p.used===null)){
-    $('chart-caption').textContent='Missing readings · Usage stops at the first gap.';
+    note.textContent='Missing readings · Usage stops at the first gap.';
   }
   add('text',{x:right,y:244,'text-anchor':'end'},time(selected.end));
 }
@@ -348,8 +325,7 @@ function render(){
   metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('total',result.total,'kWh',3);
   for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=!slots.length?'Waiting for baseline.':slots.some(s=>s.kwh===null)?'Baseline incomplete. Missing periods are not estimated.':`Estimated baseline · ${slots.length?slots[0].samples.length:0} comparable days${fresh?'':' · Usage may be stale'}`;
-  drawPeriod(period,forecast);
-  drawSession(result);
+  drawSession(result,forecast);
 }
 async function loadBaseline(c,m,e,g){
   const cacheKey=`${m.mpan}/${m.serial}/${e.id}`;
@@ -490,12 +466,11 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('pagehide',reset);
 $('demo').addEventListener('click',()=>{
   reset();demo=true;demoNow=Date.parse('2026-12-11T17:43:00Z');
-  selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};events=['FAIL','SUCCESS','PARTIAL_SUCCESS','SUCCESS'].map((resultsStatus,i)=>({
-    id:'past'+i,start:selected.start-(4-i)*86400000+i*HALF,end:selected.end-(4-i)*86400000+i*HALF,
-    resultsStatus,rewarded:[0,0.173913,0.1860465,0.3888889][i],points:[0,16,24,56][i]
-  })).concat(selected);allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
+  selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};
+  events=demoHistory().concat(selected);
+  allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
   $('meter').replaceChildren();option($('meter'),0,'Sample meter');populateEvents();
-  slots=[{start:selected.start,end:selected.start+HALF,kwh:.48,samples:Array.from({length:10},()=>({kwh:.48}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
+  slots=[{start:selected.start,end:selected.start+HALF,kwh:.64,samples:Array.from({length:10},()=>({kwh:.64}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
   const readings=Array.from({length:43},(_,i)=>({
     readAt:new Date(selected.start+i*60000).toISOString(),
     consumptionDelta:i<8?6:i<17?21:i<35?8:i<40?21:36

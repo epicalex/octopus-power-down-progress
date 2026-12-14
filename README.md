@@ -41,13 +41,15 @@ On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limit
 
 ## Sessions and results
 
+The demo includes 59 fictional past sessions across a year, including one pending result. It uses the same grouping and sorting as the live dashboard.
+
 A single meter is selected silently. With no live or booked session, the dashboard shows a link to Octopus and any past results. Ended Power Downs move into history, newest first. The list uses only joined TURN_DOWN events returned by Octopus. Results show the reported status, rewarded energy and Octopoints or cash when supplied. Pending, unavailable and zero are distinct. The API may return a limited history.
 
 ## Baseline decisions
 
 For weekday events: use the previous 10 eligible weekdays, excluding bank holidays and all event days returned by Octopus. For weekend or bank-holiday events: use the previous four eligible weekend days. Match half-hour slots in **Europe/London**, not the computer's timezone. Holiday region is chosen at setup; data comes from GOV.UK. Each slot averages the same selected dates; missing or duplicate data makes that slot unavailable. Missing data is never silently replaced by older dates or zero.
 
-The live chart covers only the current half-hour. Its target is the estimated baseline for that period. The dashed projection assumes the latest watts stay constant from the last complete usage minute to the half-hour’s end. The budget, chart and comparison reset every half-hour. **Session breakdown** shows cumulative usage and baseline for the whole session, marks half-hour boundaries and stops each line at the first gap. While savings remain possible, the app suggests a reduction in watts if the forecast reaches or exceeds the target. The average power budget is `max(0, (slot baseline kWh − slot usage kWh) × 1000 / remaining slot hours)`. Before the event it shows the first slot’s budget. The event baseline sums all slots for reference. [Octopus explains half-hour scoring](https://octopus.energy/blog/saving-sessions-faqs/).
+The chart shows cumulative kWh across the session. The red line starts at zero and adds the estimated baseline for each half-hour at its end. The dashed projection extends measured usage to the current half-hour’s end at the latest power reading. Each line stops at the first gap. The power budget and suggested reduction apply only to the current half-hour. While savings remain possible, the app suggests a reduction in watts if the forecast reaches or exceeds the target. The average power budget is `max(0, (slot baseline kWh − slot usage kWh) × 1000 / remaining slot hours)`. Before the event it shows the first slot’s budget. The event baseline sums all slots for reference. [Octopus explains half-hour scoring](https://octopus.energy/blog/saving-sessions-faqs/).
 
 Success by day and hour uses all confirmed results loaded for the account. Each session counts once, grouped by its UK start day or start hour. Compare each row with the overall rates and check the sample size. Results describe past sessions and cannot identify which half-hour earned points.
 

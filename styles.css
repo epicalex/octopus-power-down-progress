@@ -80,11 +80,12 @@
 #forecast-note{margin:6px 0 0;color:var(--muted)}
 .live-grid{display:grid;gap:16px;align-items:center;grid-template-columns:minmax(0,1fr)}
 #chart text{font-size:12px}
-#chart .label{font-weight:650;paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round}
-#chart .projected{fill:var(--accent)}
-#chart .target{fill:#d5cbff}
-#session-details .chart-heading{margin-top:24px}
-.legend .base:before{height:0;background:none;border-top:3px dashed var(--pink)}
+#period-plot .chart-heading h2{font-size:17px}
+#period-plot .chart-heading span{color:var(--muted);font-size:13px}
+.legend{gap:6px 14px;flex-wrap:wrap;margin-bottom:0}
+.legend .base:before{background:#ff758a}
+.legend #forecast-key:before{height:0;background:none;border-top:3px dashed #ffce7a}
+@media(max-width:400px){.legend{font-size:12px;column-gap:10px}.legend span:before{width:12px;margin-right:4px}}
 @media(min-width:760px){
   #live-panel{padding:26px}
   .live-grid:has(#period-plot:not([hidden])){grid-template-columns: minmax(280px,2fr) minmax(0,3fr);gap:36px}

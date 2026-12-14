@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=19"><script type="module" src="app.mjs?v=19"></script></head>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=20"><script type="module" src="app.mjs?v=20"></script></head>
 <body><main><header><a class="brand" href="./" aria-label="Power Down home"><span class="mark">ϟ</span> POWER DOWN</a><span class="tag">Independent tracker</span></header>
 <section id="setup"><div class="intro"><p class="eyebrow">OCTOPUS ENERGY · HOME MINI</p><h1>Use less.<br>See your progress.</h1><p>Track your Power Down event in one place.</p></div><div class="setup-grid"><form id="connect" class="card"><h2>Connect your meter</h2><p>Requires an Octopus Home Mini.</p><div id="key-entry"><label for="key">Octopus API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste API key">
 <label class="remember"><input type="checkbox" id="remember" checked>Remember on this device</label>
@@ -21,16 +21,15 @@
 <aside id="saving-prompt" hidden>Pause high-power appliances if safe. Check the oven, kettle, microwave or hoover.</aside>
 </div>
 <div id="period-plot">
-<svg id="chart" role="img" aria-label="Electricity used this half-hour" aria-describedby="forecast-note"></svg>
+<div class="chart-heading"><h2>Whole session</h2><span class="small">Cumulative kWh</span></div>
+<div class="legend"><span>Used</span><span class="base">Baseline</span><span id="forecast-key" hidden>Projected</span></div>
+<svg id="chart" role="img" aria-label="Session usage in kWh" aria-describedby="forecast-note"></svg>
 <p id="forecast-note" class="small"></p>
 </div>
 </div>
 </section>
 <details class="card" id="session-details"><summary>Session breakdown</summary>
 <p>Each half-hour is scored separately. Savings don’t carry over.</p>
-<div class="chart-heading"><h2>Session progress</h2><span class="small">Cumulative kWh</span></div>
-<div class="legend"><span class="actual">Used</span><span class="base">Estimated baseline</span></div>
-<svg id="session-chart" aria-describedby="chart-caption" viewBox="0 0 640 260" role="img" aria-label="Cumulative usage and estimated baseline with half-hour markers"></svg>
 <p id="chart-caption" class="small"></p>
 <p>Estimated session baseline · <strong id="total">—</strong></p>
 <p id="baseline-note">Prior comparable half-hours, excluding known event days and weekday bank holidays. Estimates only; Octopus settles results.</p><div class="table-wrap"><table><thead><tr><th>Period</th><th>Baseline</th><th>Used</th><th>Samples</th></tr></thead><tbody id="breakdown"></tbody></table></div><p class="small">10 eligible weekdays or 4 weekend days. Each slot uses the same selected dates. Missing data is not zero. Event history may be incomplete. Import only; export rewards are not estimated.</p></details><section class="card" id="past" hidden><h2>Past Power Downs</h2><div class="overview">
