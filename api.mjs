@@ -80,7 +80,19 @@ export class Octopus {
       for(const m of p.meters||[]) if(!result.some(x=>x.mpan===p.mpan&&x.serial===m.serialNumber)) result.push({mpan:p.mpan,serial:m.serialNumber,device:m.smartImportElectricityMeter&&m.smartImportElectricityMeter.deviceId});
     } return result;
   }
-  async sessions(){const d=await this.graphql(`{savingSessions{events(includeDev:false){id startAt endAt eventType} account(accountNumber:${q(this.account)}){hasJoinedCampaign joinedEvents{eventId startAt endAt eventType resultsStatus energyDeltaKwh rewardGivenInOctoPoints rewardGivenInPence}}}}`,true);if(!d.savingSessions) throw new Error('Saving Sessions unavailable.');return d.savingSessions;}
+  async sessions(includeResults=true){
+    // joinedEvents has no date filter. Only request settlement data on demand.
+    const results=includeResults?'resultsStatus energyDeltaKwh rewardGivenInOctoPoints rewardGivenInPence':'';
+    const d=await this.graphql(`{savingSessions{
+      events(includeDev:false){id startAt endAt eventType}
+      account(accountNumber:${q(this.account)}){
+        hasJoinedCampaign
+        joinedEvents{eventId startAt endAt eventType ${results}}
+      }
+    }}`,true);
+    if(!d.savingSessions)throw new Error('Saving Sessions unavailable.');
+    return d.savingSessions;
+  }
   async telemetry(meter,start,end){
     if(start==null||start>end)return {rows:[],last:null};
     const from=Math.min(start,end-5*60000);

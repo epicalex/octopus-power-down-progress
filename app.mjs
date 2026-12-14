@@ -1,5 +1,5 @@
-import {Octopus,RateLimitError} from './api.mjs?v=8';
-import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary} from './model.mjs?v=5';
+import {Octopus,RateLimitError} from './api.mjs?v=9';
+import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary,updateBookings} from './model.mjs?v=9';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -205,7 +205,18 @@ async function refresh(force=false){
   try{
     if(Date.now()-lastSessionCheck>=(force||sessionsFailed?60000:15*60000)){
       lastSessionCheck=Date.now();
-      try{const raw=await c.sessions();if(g!==generation)return;const normalized=normalizeEvents(raw);events=normalized.joined;allEvents=[...normalized.all,...normalized.joined];sessionTime=Date.now();sessionsFailed=false;enrolled=!!raw.account?.hasJoinedCampaign;populateEvents();render();}
+      try{
+        const full=force||!sessionTime;
+        const raw=await c.sessions(full);
+        if(g!==generation)return;
+        const normalized=normalizeEvents(raw);
+        sessionTime=Date.now();
+        events=full?normalized.joined:updateBookings(events,normalized.joined,sessionTime);
+        allEvents=[...normalized.all,...events];
+        sessionsFailed=false;
+        enrolled=!!raw.account?.hasJoinedCampaign;
+        populateEvents();render();
+      }
       catch(e){if(g!==generation)return;sessionsFailed=true;errors.push('Events: '+e.message);}
     }
     if(document.hidden)return;
@@ -306,7 +317,7 @@ setInterval(()=>{
   if($('dashboard').hidden)return;
   if(!demo)$('refresh').disabled=busy||(now()-lastSessionCheck<60000 && (!isActive(now())||now()-lastPoll<pollMs||retryAt>now()));
   if(!busy&&!document.hidden&&selected&&selected.end<=now()){
-    populateEvents();refresh(true);
+    populateEvents();refresh();
   }
   render();
 },1000);

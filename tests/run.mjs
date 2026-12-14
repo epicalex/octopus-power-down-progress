@@ -1,4 +1,4 @@
-import {historyRows,sessionSummary} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -28,6 +28,26 @@ const client=new Octopus('fake-key','A-TEST',async(url,options)=>{calls.push({ur
 const meters=await client.meters();await client.sessions();const telemetry=await client.telemetry(meters[0],start,start+60000);
 test('API exchanges key once and uses correct endpoint auth',()=>{assert.equal(calls[0].url,MAIN);assert(!calls[0].options.headers.Authorization);assert.equal(calls[1].options.headers.Authorization,'JWT test-token');assert.equal(calls[2].url,BACK);assert.equal(calls[2].options.headers.Authorization,'test-token');assert.equal(calls.length,4);});
 test('telemetry Wh converts to kWh; demand stays watts',()=>{assert.equal(telemetry.rows[0].kwh,.25);assert.equal(Number(telemetry.last.demand),450);});
+const queries=[];
+const bookings=new Octopus('fake','A-TEST',async(url,options)=>{
+  queries.push(JSON.parse(options.body).query);
+  return Response.json({data:{savingSessions:{events:[]}}});
+});
+bookings.token='test';bookings.expires=Infinity;
+await bookings.sessions(false);await bookings.sessions(true);
+test('booking polls omit settlement fields and manual refresh requests them',()=>{
+  assert(queries[0].includes('joinedEvents'));
+  for(const field of ['resultsStatus','energyDeltaKwh','rewardGivenInOctoPoints','rewardGivenInPence']){
+    assert(!queries[0].includes(field));assert(queries[1].includes(field));
+  }
+});
+test('booking changes preserve past rewards and remove cancelled bookings',()=>{
+  const settled={id:'old',start:1,end:2,points:42,resultsStatus:'SUCCESS'};
+  const previous=[settled,{id:'cancelled',start:6,end:7}];
+  const next=updateBookings(previous,[{id:'old',start:1,end:2,points:null},{id:'new',start:8,end:9}],5);
+  assert.deepEqual(next,[settled,{id:'new',start:8,end:9,resultsStatus:'UPCOMING'}]);
+  assert.equal(historyRows(next,'start',true)[0].label,'Pending');
+});
 const idle=new Octopus('fake','A-TEST',async()=>assert.fail('Unexpected idle request'));
 const demand=await idle.telemetry(meters[0],null,start);
 test('no event means no telemetry request',()=>assert.equal(demand.last,null));

@@ -88,3 +88,18 @@ export function sessionSummary(past) {
   }
   return {counts,classified,total};
 }
+
+// Keep settled rows in memory while replacing the bookable schedule, including cancellations.
+export function updateBookings(previous,bookings,now){
+  const past=new Map(previous.filter(e=>e.end<=now).map(e=>[e.id,e]));
+  const upcoming=[];
+  for(const event of bookings){
+    if(event.end>now){
+      past.delete(event.id);
+      upcoming.push({...event,resultsStatus:'UPCOMING'});
+    }else if(!past.has(event.id)){
+      past.set(event.id,{...event,resultsStatus:'CALCULATING'});
+    }
+  }
+  return [...past.values(),...upcoming].sort((a,b)=>a.start-b.start);
+}
