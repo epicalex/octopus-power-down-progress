@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Demo regression test</title>
+<output>Running</output>
+<iframe src="../index.html" width="375" height="700"></iframe>
+<script>
+const result = document.querySelector('output');
+document.querySelector('iframe').onload = function () {
+  const doc = this.contentDocument;
+  const get = id => doc.getElementById(id);
+  this.contentWindow.onerror = message => { result.textContent = message; };
+  for (let run = 0; run < 2; run++) {
+    get('demo').click();
+    if (result.textContent !== 'Running') return;
+    if (get('share-PARTIAL_SUCCESS')?.textContent !== '25%' ||
+        get('results').rows.length !== 4 || !get('partial-tip').hidden) {
+      result.textContent = 'Demo summary failed';
+      return;
+    }
+    get('partial-toggle').click();
+    if (get('partial-tip').hidden) {
+      result.textContent = 'Tooltip failed';
+      return;
+    }
+    get('disconnect').click();
+  }
+  result.textContent = 'PASS';
+};
+</script>
