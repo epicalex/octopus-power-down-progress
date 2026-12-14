@@ -5,7 +5,7 @@
 <iframe src="../index.html" width="375" height="700"></iframe>
 <script>
 const result = document.querySelector('output');
-document.querySelector('iframe').onload = function () {
+document.querySelector('iframe').onload = async function () {
   const doc = this.contentDocument;
   const get = id => doc.getElementById(id);
   this.contentWindow.onerror = message => { result.textContent = message; };
@@ -21,26 +21,35 @@ document.querySelector('iframe').onload = function () {
       result.textContent = 'Demo summary failed';
       return;
     }
-    const traces = get('chart').querySelectorAll('polyline');
-    if (traces.length !== 2 || traces[0].points.length !== 3 || traces[1].points.length !== 44 ||
-        traces[1].points[31].y >= traces[1].points[30].y || traces[0].points[2].y >= traces[0].points[1].y ||
-        !get('chart').textContent.includes('17:30') || !get('used').textContent.includes('0.253')) {
+    const chart = get('chart');
+    const traces = chart.querySelectorAll('polyline');
+    if (traces.length !== 1 || traces[0].points.length !== 14 ||
+        !chart.textContent.includes('Target 0.420 kWh') || !chart.textContent.includes('Projected 0.865 kWh') ||
+        !chart.textContent.includes('17:30') || chart.textContent.includes('17:00') ||
+        !get('forecast-note').textContent.includes('0.253 kWh') || get('session-details').open) {
       result.textContent = 'Half-hour chart failed';
       return;
     }
-    const projection = get('chart').querySelector('[data-forecast]');
-    const latest = traces[1].points[43];
-    // The demo must clearly overshoot the baseline on the shared chart.
-    if (!projection || projection.y2.baseVal.value > traces[0].points[2].y - 30 ||
+    const projection = chart.querySelector('[data-forecast]');
+    const target = chart.querySelector('[data-target]');
+    const latest = traces[0].points[13];
+    if (!projection || !target || projection.y2.baseVal.value > target.y1.baseVal.value - 30 ||
         Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
         Math.abs(projection.y1.baseVal.value-latest.y)>.01 ||
-        !get('comparison').textContent.includes('1571 W') ||
-        !get('forecast-note').textContent.includes('0.445 kWh over target at 18:00')) {
+        !get('comparison').textContent.includes('1,571 W') ||
+        get('saving-prompt').hidden || !get('saving-target').textContent.includes('590 W until 18:00')) {
       result.textContent = 'Projection failed';
       return;
     }
-    if (get('saving-prompt').hidden || !get('saving-target').textContent.includes('590 W until 18:00')) {
-      result.textContent = 'Saving prompt failed';
+    const details = get('session-details');
+    const opened = new Promise(resolve=>details.addEventListener('toggle',resolve,{once:true}));
+    details.open = true;
+    await opened;
+    const session = get('session-chart').querySelectorAll('polyline');
+    if (session.length !== 2 || session[0].points.length !== 3 || session[1].points.length !== 44 ||
+        session[1].points[31].y >= session[1].points[30].y || !get('total').textContent.includes('0.900') ||
+        get('session-chart').querySelector('[data-forecast]')) {
+      result.textContent = 'Session breakdown failed';
       return;
     }
     get('patterns').open = true;

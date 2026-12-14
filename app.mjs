@@ -37,6 +37,7 @@ function disconnect(){
 }
 const connectLabel=$('connect-button').textContent;
 function reset(){
+  $('session-details').open=false;
   byHour=false;
   sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
   expanded=false;sessionsFailed=false;enrolled=false;
@@ -52,7 +53,7 @@ function reset(){
   $('pattern-rows').replaceChildren();
   $('pattern-total').replaceChildren();
   $('success-key').hidden=true;
-  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  ['meter','event','breakdown','chart','session-chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){
   $('setup').hidden=true;$('dashboard').hidden=false;
@@ -193,21 +194,68 @@ function populateEvents(){
   historyList();
 }
 function meter(){return meters[Number($('meter').value)];}
-function drawChart(result,forecast){
-  const note=$('forecast-note');
-  $('forecast-key').hidden=$('target-key').hidden=note.hidden=true;
+function drawPeriod(period,forecast){
+  const svg=$('chart'),note=$('forecast-note');
+  svg.replaceChildren();
   note.textContent='';
-  const svg=$('chart');svg.replaceChildren();const width=Math.max(280,svg.clientWidth);svg.setAttribute('viewBox',`0 0 ${width} 260`);const right=width-12;
-  const add=(name,attrs,text)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);if(text!==undefined)el.textContent=text;svg.append(el);return el;};
+  $('period-plot').hidden=!period||period.used===null||!isActive(now());
+  if($('period-plot').hidden)return;
+  const width=Math.max(220,svg.clientWidth),left=6,right=width-6,bottom=184;
+  svg.setAttribute('viewBox',`0 0 ${width} 214`);
+  const add=svgWriter(svg);
+  const projected=forecast?period.used+forecast.extra:null;
+  svg.setAttribute('aria-label',[
+    'Usage from '+time(period.start)+' to '+time(period.end),
+    period.kwh!==null?'Estimated target '+period.kwh.toFixed(3)+' kWh':'Target unavailable',
+    projected!==null?'Projected '+projected.toFixed(3)+' kWh':'Projection unavailable'
+  ].join('. '));
+  const scale=Math.max(.01,period.kwh??0,period.used,projected??0);
+  const y=kwh=>bottom-140*kwh/scale;
+  const end=left+(right-left)*(period.until-period.start)/HALF;
+  const points=period.trace.map((v,i)=>`${left+(end-left)*i/(period.trace.length-1)},${y(v)}`).join(' ');
+  const energy=v=>v.toFixed(3)+' kWh';
+  add('line',{x1:left,x2:right,y1:bottom,y2:bottom,stroke:'#515c7c'});
+  add('polygon',{points:points+` ${end},${bottom}`,fill:'#96f7d1',opacity:.08});
+  if(period.kwh!==null){
+    const level=y(period.kwh);
+    add('line',{'data-target':'',x1:left,x2:right,y1:level,y2:level,stroke:'#c2b5ff','stroke-width':2,'stroke-dasharray':'3 4'});
+    add('text',{x:left,y:level-9,class:'target label'},'Target '+energy(period.kwh));
+  }
+  add('polyline',{points,fill:'none',stroke:'#96f7d1','stroke-width':3,'stroke-linejoin':'round'});
+  if(forecast){
+    const colour=forecast.delta>=0?'#ffce7a':'#96f7d1';
+    add('line',{'data-forecast':'',x1:end,x2:right,y1:y(period.used),y2:y(projected),stroke:colour,'stroke-width':3,'stroke-dasharray':'6 5'});
+    add('circle',{cx:right,cy:y(projected),r:5,fill:'#1a2038',stroke:colour,'stroke-width':2.5});
+    const nearTarget=Math.abs(y(period.kwh)-y(projected))<22 && width<310;
+    add('text',{x:right,y:y(projected)-(nearTarget?29:10),'text-anchor':'end',class:'label projected'},'Projected '+energy(projected));
+  }
+  add('circle',{cx:end,cy:y(period.used),r:5,fill:'#96f7d1'});
+  add('text',{x:left,y:207},time(period.start));
+  add('text',{x:right,y:207,'text-anchor':'end'},time(period.end));
+  if(end-left>54&&right-end>54)add('text',{x:end,y:207,'text-anchor':'middle'},time(period.until));
+  note.textContent=energy(period.used)+' used by '+time(period.until)+'.';
+  if(forecast)note.textContent+=' Dashed line assumes '+forecast.watts.toLocaleString('en-GB')+' W.';
+}
+function svgWriter(svg){
+  return (name,attrs,text)=>{
+    const el=document.createElementNS('http://www.w3.org/2000/svg',name);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+    if(text!==undefined)el.textContent=text;
+    svg.append(el);
+  };
+}
+$('session-details').ontoggle=()=>{if($('session-details').open)render()};
+function drawSession(result){
+  if(!$('session-details').open)return;
+  const svg=$('session-chart'),width=Math.max(220,svg.clientWidth),right=width-12;
+  svg.replaceChildren();
+  svg.setAttribute('viewBox',`0 0 ${width} 260`);
+  const add=svgWriter(svg);
   if(!selected||!slots.length){add('text',{x:width/2,y:130,'text-anchor':'middle'},'No event data yet');return;}
   const {periods,current}=result;
   const lines=cumulativeLines(periods);
   const last=lines.usage.at(-1);
-  const show=forecast&&last.time===current.until;
-  // Translate the slot target into chart coordinates using actual earlier usage.
-  const target=show?last.kwh-current.used+current.kwh:0;
-  const projected=show?last.kwh+forecast.extra:0;
-  const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,last.kwh,target,projected)*1.05*25)/25;
+  const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,last.kwh)*1.05*25)/25;
   const left=44,step=(right-left)/periods.length,y=v=>212-v/max*185;
   const tickEvery=Math.ceil(60/step);
   for(let i=0;i<=4;i++){
@@ -233,26 +281,13 @@ function drawChart(result,forecast){
     if(!dashed)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:stroke});
   }
   plot(lines.baseline,'#ff87b5',true);
-  if(show){
-    const end=x(current.end),over=forecast.delta>=0;
-    const colour=over?'#ffce7a':'#96f7d1';
-    $('forecast-key').hidden=$('target-key').hidden=note.hidden=false;
-    $('forecast-key').classList.toggle('over',over);
-    const difference=Math.abs(forecast.delta);
-    const outcome=difference<.0005?'near target':difference.toFixed(3)+' kWh '+(over?'over':'under')+' target';
-    note.textContent=`If you stay at ${forecast.watts.toLocaleString('en-GB')} W, you’ll finish ${outcome} at ${time(current.end)}.`;
-    add('line',{x1:x(current.start),x2:end,y1:y(target),y2:y(target),stroke:'#c2b5ff','stroke-width':2,'stroke-dasharray':'3 4'});
-    add('line',{x1:end,x2:end,y1:y(target),y2:y(projected),stroke:colour,'stroke-width':5,opacity:.45});
-    add('line',{'data-forecast':'',x1:x(last.time),x2:end,y1:y(last.kwh),y2:y(projected),stroke:colour,'stroke-width':3,'stroke-dasharray':'6 4'});
-    add('circle',{cx:end,cy:y(projected),r:5,fill:'#1a2038',stroke:colour,'stroke-width':2.5});
-  }
   plot(lines.usage,'#96f7d1');
   if(periods.some(p=>p.until>p.start&&p.used===null)){
     $('chart-caption').textContent='Missing readings · Usage stops at the first gap.';
   }
   add('text',{x:right,y:244,'text-anchor':'end'},time(selected.end));
 }
-function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.append(value===null?'—':Number(value).toFixed(digits)+' ');if(value!==null){const small=document.createElement('small');small.textContent=unit;el.append(small);}}
+function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.append(value===null?'—':(digits?Number(value).toFixed(digits):value.toLocaleString('en-GB'))+' ');if(value!==null){const small=document.createElement('small');small.textContent=unit;el.append(small);}}
 function render(){
   if($('dashboard').hidden)return;
   const t=now(),fresh=live&&t-live.fetchedAt<150000;
@@ -285,27 +320,36 @@ function render(){
   const watts=readingFresh&&period&&Date.parse(last.readAt)>=period.start?num(last.demand):null;
   const forecast=ready?projectUsage(result,watts):null;
   const prompt=ready&&(!forecast||forecast.cut)?savingPrompt(result,watts):null;
-  if(prompt){
-    const target=`You could still save. Aim for an average below ${Math.ceil(result.budget)} W until ${time(period.end)}.`;
-    // Avoid repeating a screen reader announcement on each clock tick.
-    if($('saving-title').textContent!==prompt)$('saving-title').textContent=prompt;
-    if($('saving-target').textContent!==target)$('saving-target').textContent=target;
-  }
+  const exhausted=active&&canUse&&result.budget===0;
+  const warn=!!prompt||!!exhausted;
+  $('live-panel').classList.toggle('warn',warn);
   $('saving-prompt').hidden=!prompt;
-  $('budget-period').textContent=period?'Average watts · '+time(period.start)+'–'+time(period.end):'—';
+  $('period-label').textContent=active?'THIS HALF-HOUR':'FIRST HALF-HOUR';
+  $('budget-period').textContent=period?time(period.start)+'–'+time(period.end):'';
+  let headline='Waiting for readings', guidance='The target resets every half-hour.';
+  if(!active)headline='Before you start';
+  else if(exhausted){
+    headline='No budget left this half-hour';
+    guidance=period.end<selected.end?'A new target starts at '+time(period.end)+'.':'This is the last half-hour.';
+  }else if(canUse&&result.budget!==null){
+    headline=forecast?.cut?'Cut power by '+forecast.cut.toLocaleString('en-GB')+' W':
+      forecast?'On track to save':prompt?'Above pace':'Power budget';
+    guidance='Average below '+Math.ceil(result.budget).toLocaleString('en-GB')+' W until '+time(period.end)+'.';
+  }else if(period&&period.kwh===null){
+    headline='Target unavailable';
+    guidance='Not enough comparable readings for this half-hour.';
+  }
+  if($('comparison').textContent!==headline)$('comparison').textContent=headline;
+  $('budget-until').textContent=period?'Until '+time(period.end):'Average power';
+  $('saving-target').textContent=guidance;
   if(live?.through!=null&&t>selected.start&&retryAt<=t){
     $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
   }
-  metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('used',slots.length&&canUse?result.used:null,'kWh',3);metric('total',result.total,'kWh',3);
-  let comparison='Waiting for readings';
-  if(canUse&&result.budget===0)comparison='Half-hour budget used up';
-  else if(forecast?.cut)comparison=`Reduce power by ${forecast.cut} W`;
-  else if(forecast)comparison=`On track until ${time(period.end)}`;
-  else if(canUse&&result.budget!==null)comparison=`Stay below ${Math.ceil(result.budget)} W`;
-  $('comparison').textContent=comparison;
+  metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('total',result.total,'kWh',3);
   for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
-  $('chart-caption').textContent=slots.some(s=>s.kwh===null)?'Baseline incomplete. Missing periods are not estimated.':`Estimated baseline · ${slots.length?slots[0].samples.length:0} comparable days${fresh?'':' · Usage may be stale'}`;
-  drawChart(result,forecast);
+  $('chart-caption').textContent=!slots.length?'Waiting for baseline.':slots.some(s=>s.kwh===null)?'Baseline incomplete. Missing periods are not estimated.':`Estimated baseline · ${slots.length?slots[0].samples.length:0} comparable days${fresh?'':' · Usage may be stale'}`;
+  drawPeriod(period,forecast);
+  drawSession(result);
 }
 async function loadBaseline(c,m,e,g){
   const cacheKey=`${m.mpan}/${m.serial}/${e.id}`;
