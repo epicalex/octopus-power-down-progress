@@ -1,6 +1,6 @@
 import {demoHistory} from './demo.mjs?v=20';
 import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
-import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=16';
+import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes} from './model.mjs?v=21';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -51,6 +51,7 @@ function reset(){
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent=connectLabel;
   closeHelp();
   $('patterns').open=false;
+  $('insights').replaceChildren();
   $('pattern-rows').replaceChildren();
   $('pattern-total').replaceChildren();
   $('success-key').hidden=true;
@@ -82,14 +83,56 @@ document.addEventListener('keydown',e=>{
   }
 });
 let byHour=false;
+function renderInsights(groups,overall){
+  const root=$('insights');
+  root.replaceChildren();
+  const result=compareOutcomes(groups);
+  const kind=byHour?'start hours':'days of the week';
+  const percent=new Intl.NumberFormat('en-GB',{style:'percent',maximumFractionDigits:1});
+  const pct=value=>percent.format(value);
+  if(result.state==='sparse'){
+    root.textContent=`Too early to compare. We need two different ${kind} with at least 5 confirmed sessions each.`;
+    return;
+  }
+  if(result.state==='similar'){
+    root.textContent=result.low===result.high
+      ?`Your full success rate was ${pct(result.low)} across all qualifying ${kind}.`
+      :`Little difference between ${kind}. Your full success rate ranged from ${pct(result.low)} to ${pct(result.high)}.`;
+    return;
+  }
+  const names={Mon:'Mondays',Tue:'Tuesdays',Wed:'Wednesdays',Thu:'Thursdays',Fri:'Fridays',Sat:'Saturdays',Sun:'Sundays'};
+  const list=new Intl.ListFormat('en-GB');
+  const label=group=>list.format(group.labels.map(key=>byHour?key+'–'+key.slice(0,2)+':59':names[key]));
+  const {best,hardest}=result;
+  for(const g of [best,hardest]){
+    const card=document.createElement('section');
+    const caption=document.createElement('span'),title=document.createElement('h3'),copy=document.createElement('p');
+    const strong=g===best;
+    card.className=strong?'strongest':'toughest';
+    caption.textContent=strong?'Highest full success rate':'Lowest full success rate';
+    title.textContent=label(g)+(byHour?' starts':'');
+    copy.textContent=`Full success in ${g.full} of ${g.total} sessions (${pct(g.rate)}).`;
+    if(strong)copy.textContent+=` Your overall rate was ${pct(overall.counts.SUCCESS/overall.classified)}.`;
+    else copy.textContent+=` ${g.partial} partial, ${g.failed} unsuccessful.`;
+    card.append(caption,title,copy);
+    root.append(card);
+  }
+  const tip=document.createElement('p');
+  const when=byHour?label(hardest)+' starts':'sessions on '+label(hardest);
+  tip.textContent=hardest.partial>hardest.failed
+    ?`For ${when}, check your budget again at each half-hour. Earlier savings don’t carry over.`
+    :`For ${when}, try delaying the dishwasher or washing machine until the session ends.`;
+  root.append(tip);
+}
 function renderPatterns(){
   const past=events.filter(e=>e.end<=now());
   const groups=outcomeGroups(past,byHour);
   const overall={label:'All',...sessionSummary(past)};
+  renderInsights(groups,overall);
   $('by-hour').setAttribute('aria-pressed',String(byHour));
   $('by-day').setAttribute('aria-pressed',String(!byHour));
   $('pattern-group').textContent=byHour?'Hour':'Day';
-  $('pattern-note').textContent=byHour?'UK start time · 17:00 includes starts from 17:00 to 17:59.':'Grouped by start day in UK time.';
+  $('pattern-note').textContent=byHour?'All sessions by UK start hour':'All sessions by UK start day';
   const body=$('pattern-rows');
   body.replaceChildren();
   const percent=new Intl.NumberFormat('en-GB',{style:'percent',maximumFractionDigits:1});

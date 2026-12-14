@@ -50,13 +50,17 @@ document.querySelector('iframe').onload = async function () {
     }
     get('patterns').open = true;
     get('by-hour').click();
-    if (get('pattern-rows').rows.length !== 4 || get('pattern-total').rows[0].cells[2].textContent !== '58.6%') {
+    if (!get('insights').textContent.includes('19:00–19:59') ||
+        !get('insights').textContent.includes('8 of 18') ||
+        get('pattern-rows').rows.length !== 4 || get('pattern-total').rows[0].cells[2].textContent !== '58.6%') {
       result.textContent = 'Hour breakdown failed';
       return;
     }
     get('by-day').click();
     get('dashboard').classList.add('idle');
-    if (!get('patterns').offsetWidth || get('pattern-rows').rows.length !== 7) {
+    if (!get('insights').textContent.includes('Mondays') ||
+        !get('insights').textContent.includes('Saturdays') ||
+        !get('patterns').offsetWidth || get('pattern-rows').rows.length !== 7) {
       result.textContent = 'Idle weekday breakdown failed';
       return;
     }

@@ -1,5 +1,5 @@
 import {demoHistory} from '../demo.mjs';
-import {historyRows,sessionSummary,updateBookings,outcomeGroups} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -221,5 +221,26 @@ test('demo covers a year with mixed outcomes for every day and start hour',()=>{
     assert.equal(groups.length,byHour?4:7);
     for(const g of groups)assert(Object.values(g.counts).every(n=>n>0));
   }
+});
+const group=(label,full,partial,failed)=>({label,classified:full+partial+failed,
+  counts:{SUCCESS:full,PARTIAL_SUCCESS:partial,FAIL:failed}});
+test('insights rank rates, keep partial results separate and ignore sparse groups',()=>{
+  const groups=outcomeGroups(demoHistory(),true);
+  const insight=compareOutcomes([...groups,group('07:00',4,0,0),group('08:00',0,0,4)]);
+  assert.deepEqual(insight.best.labels,['19:00']);
+  assert.deepEqual(insight.hardest.labels,['16:00']);
+  assert.equal(insight.best.full,insight.hardest.full);
+  assert.equal(insight.hardest.partial,3);
+  assert.equal(insight.hardest.failed,7);
+});
+test('insights handle sparse history, close rates and exact ties',()=>{
+  const a=group('Mon',4,0,1), b=group('Tue',8,2,0);
+  assert.equal(compareOutcomes([a,group('Wed',0,0,4)]).state,'sparse');
+  assert.equal(compareOutcomes([a,b]).state,'similar');
+  assert.equal(compareOutcomes([a,group('Sun',15,4,1)]).state,'similar');
+  const tied=compareOutcomes([a,b,group('Sat',7,1,2)]);
+  assert.deepEqual(tied.best.labels,['Mon','Tue']);
+  assert.equal(tied.best.total,15);
+  assert.equal(tied.best.full,12);
 });
 console.log(`${tests} checks passed`);

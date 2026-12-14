@@ -157,3 +157,23 @@ export function outcomeGroups(events, byHour=false) {
     ...sessionSummary(rows)
   })).filter(group=>group.classified);
 }
+
+// Descriptive comparisons only. Keep equal rates together and ignore sparse groups.
+export function compareOutcomes(groups){
+  const eligible=groups.filter(g=>g.classified>=5);
+  if(eligible.length<2)return {state:'sparse'};
+  const rate=g=>g.counts.SUCCESS/g.classified;
+  const rates=eligible.map(rate);
+  const high=Math.max(...rates),low=Math.min(...rates);
+  if(high-low<.1-1e-10)return {state:'similar',low,high};
+  function combine(value){
+    const tied=eligible.filter(g=>rate(g)===value);
+    const sum=fn=>tied.reduce((total,g)=>total+fn(g),0);
+    return {
+      labels:tied.map(g=>g.label),rate:value,
+      total:sum(g=>g.classified),full:sum(g=>g.counts.SUCCESS),
+      partial:sum(g=>g.counts.PARTIAL_SUCCESS),failed:sum(g=>g.counts.FAIL)
+    };
+  }
+  return {state:'mixed',best:combine(high),hardest:combine(low)};
+}
