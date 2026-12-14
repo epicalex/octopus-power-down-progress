@@ -3,20 +3,24 @@ export const MAIN='https://api.octopus.energy/v1/graphql/';
 export const BACK='https://api.backend.octopus.energy/v1/graphql/';
 export const q=JSON.stringify;
 export class Octopus {
-  constructor(key,account,transport=fetch) { this.key=key;this.account=account;this.fetch=transport;this.token=null;this.expires=0;this.controller=new AbortController(); }
-  close(){this.controller.abort();this.key='';this.token=null;}
+  constructor(key,account,transport=(...args)=>globalThis.fetch(...args)) { this.key=key;this.account=account;this.fetch=transport;this.token=null;this.expires=0;this.controller=new AbortController(); }
+  close(){this.controller.abort();this.key='';this.token=null;this.account=null;}
   async request(url,options={}) {
     const controller=new AbortController();
     const abort=()=>controller.abort();this.controller.signal.addEventListener('abort',abort);
     if(this.controller.signal.aborted) controller.abort();
     const timer=setTimeout(abort,20000);
     try {
-      const r=await this.fetch(url,{...options,signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
-      if(!r.ok) throw new Error(r.status===429?'Octopus rate limit. Retrying later.':r.status===401||r.status===403?'Access denied. Check your key and account number.':`Octopus request failed (${r.status}).`);
+      const r=await this.fetch(url,{...options,signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'}).catch(error=>{
+        if(error instanceof TypeError) throw new Error('Could not reach '+new URL(url).hostname+'. Check your connection or browser settings.');
+        throw error;
+      });
+      if(!r.ok) throw new Error(r.status===429?'Octopus rate limit. Retrying later.':r.status===401||r.status===403?'Access denied. Check your API key.':`Octopus request failed (${r.status}).`);
       return await r.json();
     } catch(e) {
       if(e.name==='AbortError') throw new Error('Request stopped or timed out.');
-      if(e instanceof TypeError) throw new Error('Connection failed. Check your network. Octopus may be blocking browser access.');
+      if(e instanceof TypeError) throw new Error('Browser request failed. Reload and retry.');
+      if(e instanceof SyntaxError) throw new Error('Unexpected response from '+new URL(url).hostname+'.');
       throw e;
     } finally {clearTimeout(timer);this.controller.signal.removeEventListener('abort',abort);}
   }
@@ -27,6 +31,7 @@ export class Octopus {
     if(result.errors && result.errors.length) {
       // Never surface server messages: they can echo credential-bearing input.
       const codes=result.errors.map(e=>e.extensions&&e.extensions.errorCode).filter(Boolean);
+      if(query.includes('obtainKrakenToken')) throw new Error('Octopus rejected authentication. Check your API key.');
       const err=new Error(codes.includes('BC_DEVICE_NOT_YET_LIVE')?'Home Mini is not live yet. Check setup in the Octopus app.':'Octopus rejected the request. Check access, account details, or API availability.');
       throw err;
     }
@@ -36,6 +41,7 @@ export class Octopus {
   async auth() {
     if(this.token&&Date.now()<this.expires) return;
     const d=await this.raw(MAIN,`mutation { obtainKrakenToken(input: {APIKey:${q(this.key)}}) { token } }`);
+    if(!d.obtainKrakenToken?.token) throw new Error('Octopus returned no access token.');
     this.token=d.obtainKrakenToken.token;
     // Renew conservatively before the usual one-hour expiry; no token persisted.
     let expiry=Date.now()+45*60000;
@@ -43,9 +49,17 @@ export class Octopus {
     this.expires=expiry;
   }
   async graphql(query,backend=false){await this.auth();return this.raw(backend?BACK:MAIN,query,backend?this.token:`JWT ${this.token}`);}
+  async accounts(){
+    const {viewer}=await this.graphql('{viewer{accounts{number}}}');
+    const numbers=[...new Set((viewer?.accounts || []).map(a=>a?.number?.trim()).filter(Boolean))];
+    if(!numbers.length) throw new Error('No Octopus accounts found for this key.');
+    this.account=numbers.length===1 ? numbers[0] : null;
+    return numbers;
+  }
   async meters(){
+    if(!this.account) throw new Error('Choose an Octopus account.');
     const d=await this.graphql(`{account(accountNumber:${q(this.account)}){electricityAgreements(active:true){meterPoint{mpan direction meters(includeInactive:false){serialNumber smartImportElectricityMeter{deviceId}}}}}}`);
-    if(!d.account) throw new Error('Account not found. Check your account number.');
+    if(!d.account) throw new Error('Octopus account unavailable.');
     const result=[];
     for(const a of d.account.electricityAgreements||[]) {
       const p=a.meterPoint;if(p.direction!=='IMPORT') continue;

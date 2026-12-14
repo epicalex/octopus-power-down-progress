@@ -32,4 +32,26 @@ try{await bad.auth();assert.fail('should reject');}catch(e){test('GraphQL errors
 const pagination=new Octopus('secret','A-TEST',async()=>({ok:true,json:async()=>({results:[],next:'https://evil.test/steal'})}));
 try{await pagination.history({mpan:'123',serial:'abc'},start,event.end);assert.fail('should reject');}catch(e){test('pagination cannot exfiltrate API keys',()=>assert.equal(e.message,'Unexpected history pagination URL.'));}
 client.close();test('disconnect clears credentials and aborts requests',()=>{assert.equal(client.key,'');assert.equal(client.token,null);assert(client.controller.signal.aborted);});
+// Browser fetch requires its global receiver. Injecting an arrow function hid this bug.
+const nativeFetch=globalThis.fetch;
+try {
+  let viewerAccounts=[];
+  globalThis.fetch=async function(url,options){
+    assert.strictEqual(this,globalThis);
+    const {query}=JSON.parse(options.body);
+    if(query.includes('obtainKrakenToken'))return Response.json({data:{obtainKrakenToken:{token:'test'}}});
+    assert.equal(query,'{viewer{accounts{number}}}');
+    return Response.json({data:{viewer:{accounts:viewerAccounts}}});
+  };
+  const auto=new Octopus('fixture');
+  await assert.rejects(auto.accounts(),/No Octopus accounts/);
+  viewerAccounts=[{number:'A-ONE'},{number:'A-ONE'},null];
+  assert.deepEqual(await auto.accounts(),['A-ONE']);
+  test('default browser transport and single account selection',()=>assert.equal(auto.account,'A-ONE'));
+  viewerAccounts.push({number:'A-TWO'});
+  assert.deepEqual(await auto.accounts(),['A-ONE','A-TWO']);
+  await assert.rejects(auto.meters(),/Choose an Octopus account/);
+  test('multiple accounts require explicit selection before loading meters',()=>assert.strictEqual(auto.account,null));
+  auto.close();
+} finally {globalThis.fetch=nativeFetch;}
 console.log(`${tests} checks passed`);

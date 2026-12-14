@@ -10,9 +10,9 @@ Serve this directory over HTTP; opening index.html directly will not load browse
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open http://127.0.0.1:8080 and select **Try demo**, or enter your Octopus key and account number in the page. Never put credentials in the repository, chat, screenshots, URLs or issue reports.
+Open http://127.0.0.1:8080 and select **Try demo**, or enter your Octopus API key. The app selects a single account automatically. If several are linked, choose one from the list. Never put credentials in the repository, chat, screenshots, URLs or issue reports.
 
-Tests require Node 18+:
+The Pages workflow runs tests with Node 24.
 
 ```sh
 npm test

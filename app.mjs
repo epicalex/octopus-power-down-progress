@@ -1,4 +1,4 @@
-import {Octopus} from './api.mjs';
+import {Octopus} from './api.mjs?v=2';
 import {HALF,baseline,progress,normalizeEvents,num} from './model.mjs';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
@@ -9,7 +9,10 @@ const message=s=>{$('status').textContent=s;};
 function option(select,value,text){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}
 function reset(){
   generation++;if(client)client.close();client=null;clearTimeout(timer);busy=false;failures=0;sessionTime=0;live=null;slots=[];events=[];allEvents=[];meters=[];selected=null;historyCache=null;holidays=null;demo=false;
-  $('key').value='';$('account').value='';['meter','event','breakdown','chart'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  $('key').value='';$('account').replaceChildren();
+  $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
+  $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent='Connect';
+  ['meter','event','breakdown','chart'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){ $('setup').hidden=true;$('dashboard').hidden=false;$('mode').textContent=demo?'DEMO · SAMPLE DATA':'YOUR METER';$('disconnect').textContent=demo?'Exit demo':'Disconnect'; }
 function populateEvents(){
@@ -86,13 +89,51 @@ async function refresh(){
     if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);timer=setTimeout(refresh,Math.min(30*60000,60000*Math.pow(2,failures)));}
   }
 }
+$('cancel').addEventListener('click',()=>{reset();$('key').focus();});
 $('connect').addEventListener('submit',async e=>{
-  e.preventDefault();resetStateForConnection();const g=generation;const c=client;message('Connecting…');$('connect-button').disabled=true;
-  try{const result=await c.meters();if(g!==generation)return;if(!result.length)throw new Error('No active import electricity meter found.');meters=result;$('meter').replaceChildren();meters.forEach((m,i)=>option($('meter'),i,`${m.serial} · ${m.mpan}`));showDashboard();message('');await refresh();}
-  catch(err){if(g!==generation)return;message(err.message);c.close();client=null;}
-  finally{if(g===generation)$('connect-button').disabled=false;}
+  e.preventDefault();
+  const button=$('connect-button'), status=$('connect-status'), picker=$('account');
+  if(button.disabled)return;
+  if(!client){
+    const key=$('key').value.trim();
+    if(!key){status.textContent='Enter your API key.';return;}
+    reset();
+    client=new Octopus(key);
+  }
+  const g=generation,c=client;
+  button.disabled=true;$('key').disabled=true;
+  try{
+    if($('picker').hidden){
+      status.textContent='Finding accounts…';
+      const accounts=await c.accounts();
+      if(g!==generation)return;
+      if(accounts.length>1){
+        option(picker,'','Choose an account');
+        for(const number of accounts)option(picker,number,number);
+        $('key-entry').hidden=true;$('picker').hidden=false;
+        button.textContent='Continue';status.textContent='';
+        picker.disabled=false;picker.focus();return;
+      }
+    }else{
+      c.account=picker.value;
+      picker.disabled=true;
+    }
+    status.textContent='Finding meters…';
+    const result=await c.meters();
+    if(g!==generation)return;
+    if(!result.length)throw new Error('No active import meter on this account.');
+    meters=result;
+    meters.forEach((m,i)=>option($('meter'),i, m.serial+' · '+m.mpan));
+    status.textContent='';showDashboard();await refresh();
+  }catch(err){
+    if(g!==generation)return;
+    if($('picker').hidden)reset();
+    else picker.disabled=false;
+    status.textContent=err.message;
+  }finally{
+    if(g===generation)button.disabled=false;
+  }
 });
-function resetStateForConnection(){const key=$('key').value.trim(),account=$('account').value.trim().toUpperCase();reset();client=new Octopus(key,account);}
 $('disconnect').addEventListener('click',reset);
 $('refresh').addEventListener('click',()=>{if(!busy)refresh();});
 function changed(){if(busy){message('Wait for the current refresh, then change selection.');return;}slots=[];live=null;historyCache=null;render();refresh();}
