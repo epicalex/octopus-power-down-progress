@@ -21,6 +21,18 @@ document.querySelector('iframe').onload = function () {
       result.textContent = 'Demo summary failed';
       return;
     }
+    if (get('chart-modes').hidden || !get('baseline-key').hidden ||
+        get('chart').querySelectorAll('polyline').length !== 1) {
+      result.textContent = 'Forecast and baseline overlap';
+      return;
+    }
+    const usage = get('chart').querySelector('polyline').getAttribute('points');
+    get('show-baseline').click();
+    if (get('chart').querySelector('[data-forecast]') || get('baseline-key').hidden ||
+        !get('target-key').hidden || !get('forecast-note').hidden) {
+      result.textContent = 'Baseline mode failed';
+      return;
+    }
     const traces = get('chart').querySelectorAll('polyline');
     if (traces.length !== 2 || traces[0].points.length !== 3 || traces[1].points.length !== 44 ||
         traces[1].points[31].y >= traces[1].points[30].y || traces[0].points[2].y >= traces[0].points[1].y ||
@@ -28,8 +40,13 @@ document.querySelector('iframe').onload = function () {
       result.textContent = 'Half-hour chart failed';
       return;
     }
+    if (usage !== traces[1].getAttribute('points')) {
+      result.textContent = 'Chart scale changed';
+      return;
+    }
+    get('show-forecast').click();
     const projection = get('chart').querySelector('[data-forecast]');
-    const latest = traces[1].points[43];
+    const latest = get('chart').querySelector('polyline').points[43];
     if (!projection || Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
         Math.abs(projection.y1.baseVal.value-latest.y)>.01 ||
         !get('comparison').textContent.includes('512 W') ||

@@ -37,6 +37,7 @@ function disconnect(){
 }
 const connectLabel=$('connect-button').textContent;
 function reset(){
+  chooseChart(true);
   byHour=false;
   sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
   expanded=false;sessionsFailed=false;enrolled=false;
@@ -193,8 +194,16 @@ function populateEvents(){
   historyList();
 }
 function meter(){return meters[Number($('meter').value)];}
+function chooseChart(forecast){
+  $('show-forecast').setAttribute('aria-pressed',String(forecast));
+  $('show-baseline').setAttribute('aria-pressed',String(!forecast));
+}
+$('show-forecast').onclick=()=>{chooseChart(true);render()};
+$('show-baseline').onclick=()=>{chooseChart(false);render()};
 function drawChart(result,forecast){
   const note=$('forecast-note');
+  $('chart-modes').hidden=true;
+  $('baseline-key').hidden=false;
   $('forecast-key').hidden=$('target-key').hidden=note.hidden=true;
   note.textContent='';
   const svg=$('chart');svg.replaceChildren();const width=Math.max(280,svg.clientWidth);svg.setAttribute('viewBox',`0 0 ${width} 260`);const right=width-12;
@@ -203,10 +212,14 @@ function drawChart(result,forecast){
   const {periods,current}=result;
   const lines=cumulativeLines(periods);
   const last=lines.usage.at(-1);
-  const show=forecast&&last.time===current.until;
+  const available=forecast&&last.time===current.until;
+  const show=available&&$('show-forecast').getAttribute('aria-pressed')==='true';
+  $('chart-modes').hidden=!available;
+  $('baseline-key').hidden=!!show;
+  svg.setAttribute('aria-label',show?'Cumulative usage projected to the half-hour target':'Cumulative usage and estimated baseline with half-hour markers');
   // Translate the slot target into chart coordinates using actual earlier usage.
-  const target=show?last.kwh-current.used+current.kwh:0;
-  const projected=show?last.kwh+forecast.extra:0;
+  const target=available?last.kwh-current.used+current.kwh:0;
+  const projected=available?last.kwh+forecast.extra:0;
   const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,last.kwh,target,projected)*1.05*25)/25;
   const left=44,step=(right-left)/periods.length,y=v=>212-v/max*185;
   const tickEvery=Math.ceil(60/step);
@@ -232,8 +245,9 @@ function drawChart(result,forecast){
     const last=series.at(-1);
     if(!dashed)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:stroke});
   }
-  plot(lines.baseline,'#ff87b5',true);
+  if(!show)plot(lines.baseline,'#ff87b5',true);
   if(show){
+    $('chart-caption').textContent=`Target at ${time(current.end)} · ${target.toFixed(3)} kWh cumulative`;
     const end=x(current.end),over=forecast.delta>=0;
     const colour=over?'#ffce7a':'#96f7d1';
     $('forecast-key').hidden=$('target-key').hidden=note.hidden=false;

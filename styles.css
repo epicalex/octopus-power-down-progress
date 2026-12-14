@@ -72,4 +72,5 @@
 #forecast-key.over:before{border-color:#ffce7a}
 #target-key:before{border-top:2px dotted #c2b5ff}
 #forecast-note{color:var(--text);font-weight:600}
-@media(max-width:600px){.legend{display:grid;grid-template-columns:auto 1fr;column-gap:12px;font-size:12px}}
+#chart-modes{margin:0 0 14px;max-width:360px}
+@media(max-width:600px){.legend{column-gap:12px;font-size:12px}.legend span:before{width:12px;margin-right:4px}}
