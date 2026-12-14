@@ -10,6 +10,10 @@ document.querySelector('iframe').onload = function () {
   const get = id => doc.getElementById(id);
   this.contentWindow.onerror = message => { result.textContent = message; };
   for (let run = 0; run < 2; run++) {
+    if (get('connect-button').textContent !== 'View my power down progress') {
+      result.textContent = 'Unexpected connection label';
+      return;
+    }
     get('demo').click();
     if (result.textContent !== 'Running') return;
     if (get('share-PARTIAL_SUCCESS')?.textContent !== '25%' ||

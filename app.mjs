@@ -35,6 +35,7 @@ function disconnect(){
   if(!demo&&!forget())return;
   reset();
 }
+const connectLabel=$('connect-button').textContent;
 function reset(){
   sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
   expanded=false;sessionsFailed=false;enrolled=false;
@@ -44,7 +45,7 @@ function reset(){
   generation++;if(client)client.close();client=null;clearTimeout(timer);busy=false;failures=0;sessionTime=0;live=null;slots=[];events=[];allEvents=[];meters=[];selected=null;historyCache=null;holidays=null;demo=false;
   $('key').value='';$('account').replaceChildren();
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
-  $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent='Connect';
+  $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent=connectLabel;
   closeHelp();
   $('success-key').hidden=true;
   ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
