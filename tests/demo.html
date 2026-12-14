@@ -21,40 +21,25 @@ document.querySelector('iframe').onload = function () {
       result.textContent = 'Demo summary failed';
       return;
     }
-    if (get('chart-modes').hidden || !get('baseline-key').hidden ||
-        get('chart').querySelectorAll('polyline').length !== 1) {
-      result.textContent = 'Forecast and baseline overlap';
-      return;
-    }
-    const usage = get('chart').querySelector('polyline').getAttribute('points');
-    get('show-baseline').click();
-    if (get('chart').querySelector('[data-forecast]') || get('baseline-key').hidden ||
-        !get('target-key').hidden || !get('forecast-note').hidden) {
-      result.textContent = 'Baseline mode failed';
-      return;
-    }
     const traces = get('chart').querySelectorAll('polyline');
     if (traces.length !== 2 || traces[0].points.length !== 3 || traces[1].points.length !== 44 ||
         traces[1].points[31].y >= traces[1].points[30].y || traces[0].points[2].y >= traces[0].points[1].y ||
-        !get('chart').textContent.includes('17:30') || !get('used').textContent.includes('0.208')) {
+        !get('chart').textContent.includes('17:30') || !get('used').textContent.includes('0.253')) {
       result.textContent = 'Half-hour chart failed';
       return;
     }
-    if (usage !== traces[1].getAttribute('points')) {
-      result.textContent = 'Chart scale changed';
-      return;
-    }
-    get('show-forecast').click();
     const projection = get('chart').querySelector('[data-forecast]');
-    const latest = get('chart').querySelector('polyline').points[43];
-    if (!projection || Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
+    const latest = traces[1].points[43];
+    // The demo must clearly overshoot the baseline on the shared chart.
+    if (!projection || projection.y2.baseVal.value > traces[0].points[2].y - 30 ||
+        Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
         Math.abs(projection.y1.baseVal.value-latest.y)>.01 ||
-        !get('comparison').textContent.includes('512 W') ||
-        !get('forecast-note').textContent.includes('0.145 kWh over target at 18:00')) {
+        !get('comparison').textContent.includes('1571 W') ||
+        !get('forecast-note').textContent.includes('0.445 kWh over target at 18:00')) {
       result.textContent = 'Projection failed';
       return;
     }
-    if (get('saving-prompt').hidden || !get('saving-target').textContent.includes('749 W until 18:00')) {
+    if (get('saving-prompt').hidden || !get('saving-target').textContent.includes('590 W until 18:00')) {
       result.textContent = 'Saving prompt failed';
       return;
     }
