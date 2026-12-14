@@ -1,5 +1,5 @@
 import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
-import {HALF,baseline,progress,cumulativeLines,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=15';
+import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=16';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -193,13 +193,21 @@ function populateEvents(){
   historyList();
 }
 function meter(){return meters[Number($('meter').value)];}
-function drawChart(result){
+function drawChart(result,forecast){
+  const note=$('forecast-note');
+  $('forecast-key').hidden=$('target-key').hidden=note.hidden=true;
+  note.textContent='';
   const svg=$('chart');svg.replaceChildren();const width=Math.max(280,svg.clientWidth);svg.setAttribute('viewBox',`0 0 ${width} 260`);const right=width-12;
   const add=(name,attrs,text)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);if(text!==undefined)el.textContent=text;svg.append(el);return el;};
   if(!selected||!slots.length){add('text',{x:width/2,y:130,'text-anchor':'middle'},'No event data yet');return;}
   const {periods,current}=result;
   const lines=cumulativeLines(periods);
-  const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,lines.usage.at(-1).kwh)*1.05*25)/25;
+  const last=lines.usage.at(-1);
+  const show=forecast&&last.time===current.until;
+  // Translate the slot target into chart coordinates using actual earlier usage.
+  const target=show?last.kwh-current.used+current.kwh:0;
+  const projected=show?last.kwh+forecast.extra:0;
+  const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,last.kwh,target,projected)*1.05*25)/25;
   const left=44,step=(right-left)/periods.length,y=v=>212-v/max*185;
   const tickEvery=Math.ceil(60/step);
   for(let i=0;i<=4;i++){
@@ -225,6 +233,19 @@ function drawChart(result){
     if(!dashed)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:stroke});
   }
   plot(lines.baseline,'#ff87b5',true);
+  if(show){
+    const end=x(current.end),over=forecast.delta>=0;
+    const colour=over?'#ffce7a':'#96f7d1';
+    $('forecast-key').hidden=$('target-key').hidden=note.hidden=false;
+    $('forecast-key').classList.toggle('over',over);
+    const difference=Math.abs(forecast.delta);
+    const outcome=difference<.0005?'near target':difference.toFixed(3)+' kWh '+(over?'over':'under')+' target';
+    note.textContent=`If you stay at ${forecast.watts.toLocaleString('en-GB')} W, you’ll finish ${outcome} at ${time(current.end)}.`;
+    add('line',{x1:x(current.start),x2:end,y1:y(target),y2:y(target),stroke:'#c2b5ff','stroke-width':2,'stroke-dasharray':'3 4'});
+    add('line',{x1:end,x2:end,y1:y(target),y2:y(projected),stroke:colour,'stroke-width':5,opacity:.45});
+    add('line',{'data-forecast':'',x1:x(last.time),x2:end,y1:y(last.kwh),y2:y(projected),stroke:colour,'stroke-width':3,'stroke-dasharray':'6 4'});
+    add('circle',{cx:end,cy:y(projected),r:5,fill:'#1a2038',stroke:colour,'stroke-width':2.5});
+  }
   plot(lines.usage,'#96f7d1');
   if(periods.some(p=>p.until>p.start&&p.used===null)){
     $('chart-caption').textContent='Missing readings · Usage stops at the first gap.';
@@ -260,8 +281,10 @@ function render(){
   const result=progress(selected,slots,live?live.rows:[],t,through);
   const period=result.current;
   const canUse=period&&(t<=period.start||(fresh&&through>period.start&&t-through<180000&&result.used!==null));
-  const prompt=active&&canUse&&fresh&&retryAt<=t
-    ?savingPrompt(result,readingFresh?num(last.demand):null):null;
+  const ready=active&&canUse&&fresh&&retryAt<=t;
+  const watts=readingFresh&&period&&Date.parse(last.readAt)>=period.start?num(last.demand):null;
+  const forecast=ready?projectUsage(result,watts):null;
+  const prompt=ready&&(!forecast||forecast.cut)?savingPrompt(result,watts):null;
   if(prompt){
     const target=`You could still save. Aim for an average below ${Math.ceil(result.budget)} W until ${time(period.end)}.`;
     // Avoid repeating a screen reader announcement on each clock tick.
@@ -274,10 +297,15 @@ function render(){
     $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
   }
   metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('used',slots.length&&canUse?result.used:null,'kWh',3);metric('total',result.total,'kWh',3);
-  $('comparison').textContent=result.used!==null&&result.expected!==null&&canUse&&slots.length?`${Math.abs(result.expected-result.used).toFixed(3)} kWh ${result.used<=result.expected?'below':'above'} baseline so far`:'Incomplete data. Comparison unavailable.';
+  let comparison='Waiting for readings';
+  if(canUse&&result.budget===0)comparison='Half-hour budget used up';
+  else if(forecast?.cut)comparison=`Reduce power by ${forecast.cut} W`;
+  else if(forecast)comparison=`On track until ${time(period.end)}`;
+  else if(canUse&&result.budget!==null)comparison=`Stay below ${Math.ceil(result.budget)} W`;
+  $('comparison').textContent=comparison;
   for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=slots.some(s=>s.kwh===null)?'Baseline incomplete. Missing periods are not estimated.':`Estimated baseline · ${slots.length?slots[0].samples.length:0} comparable days${fresh?'':' · Usage may be stale'}`;
-  drawChart(result);
+  drawChart(result,forecast);
 }
 async function loadBaseline(c,m,e,g){
   const cacheKey=`${m.mpan}/${m.serial}/${e.id}`;

@@ -28,6 +28,15 @@ document.querySelector('iframe').onload = function () {
       result.textContent = 'Half-hour chart failed';
       return;
     }
+    const projection = get('chart').querySelector('[data-forecast]');
+    const latest = traces[1].points[43];
+    if (!projection || Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
+        Math.abs(projection.y1.baseVal.value-latest.y)>.01 ||
+        !get('comparison').textContent.includes('512 W') ||
+        !get('forecast-note').textContent.includes('0.145 kWh over target at 18:00')) {
+      result.textContent = 'Projection failed';
+      return;
+    }
     if (get('saving-prompt').hidden || !get('saving-target').textContent.includes('749 W until 18:00')) {
       result.textContent = 'Saving prompt failed';
       return;

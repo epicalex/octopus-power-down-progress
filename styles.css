@@ -66,3 +66,10 @@
 #saving-prompt h2{color:#ffce7a;margin:0 0 6px;font-size:18px}
 #saving-prompt strong{font-size:15px}
 #saving-prompt p{margin:6px 0 0;color:#e1d7ca;font-size:14px}
+.legend{flex-wrap:wrap;gap:5px 20px}
+.legend .base:before,#forecast-key:before,#target-key:before{height:0;background:none;border-top:3px dashed var(--pink)}
+#forecast-key:before{border-color:var(--mint)}
+#forecast-key.over:before{border-color:#ffce7a}
+#target-key:before{border-top:2px dotted #c2b5ff}
+#forecast-note{color:var(--text);font-weight:600}
+@media(max-width:600px){.legend{display:grid;grid-template-columns:auto 1fr;column-gap:12px;font-size:12px}}

@@ -1,6 +1,6 @@
 import {historyRows,sessionSummary,updateBookings,outcomeGroups} from '../model.mjs';
 import assert from 'assert';
-import {HALF,baseline,eligibleDays,progress,cumulativeLines,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
+import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
@@ -45,11 +45,32 @@ test('session lines carry forward totals across boundaries and stop at gaps',()=
   assert.equal(cumulativeLines(gap.periods).usage.length,1);
   assert.equal(gap.used,.1);
 });
+test('forecast projects the latest watts from the last complete minute to the slot end',()=>{
+  const through=start+HALF/2;
+  const result=progress(event,slots,[{start,kwh:.4}],through+45000,through);
+  const over=projectUsage(result,1200);
+  assert(Math.abs(over.extra-.3)<1e-9);
+  assert(Math.abs(over.delta-.1)<1e-9);
+  const slower=projectUsage(result,300);
+  assert(slower.delta<0 && slower.cut===0);
+  assert.equal(projectUsage(result,0).extra,0);
+});
+test('forecast uses only the current half-hour and hides when inputs are unavailable',()=>{
+  const rows=[{start,kwh:.341},{start:start+HALF,kwh:.208}];
+  const period=[slots[0],{...slots[1],kwh:.42}];
+  const p=progress(event,period,rows,start+43*60000);
+  const forecast=projectUsage(p,1260);
+  assert.equal(forecast.cut,512);
+  assert.equal(forecast.delta.toFixed(3),'0.145');
+  for(const watts of [null,NaN,-1])assert.equal(projectUsage(p,watts),null);
+  for(const t of [start,start+HALF,event.end])assert.equal(projectUsage(progress(event,period,rows,t),1260),null);
+  assert.equal(projectUsage(progress(event,period,[],start+60000),1260),null);
+});
 test('prompt covers recoverable overspend and unsustainable current demand',()=>{
   const state={used:.2,expected:.15,budget:800};
   assert(savingPrompt(state,400));
   assert(savingPrompt({...state,used:.1},900));
-  assert.equal(savingPrompt({...state,used:.1},800),null);
+  assert.equal(savingPrompt({...state,used:.1},799),null);
   assert.equal(savingPrompt({...state,used:.1},null),null);
 });
 test('no saving prompt for exhausted or unknown budgets',()=>{

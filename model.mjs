@@ -72,11 +72,20 @@ export function cumulativeLines(periods){
   return {baseline,usage};
 }
 
+// Project from the last complete energy reading, including any lag since that reading.
+export function projectUsage({current,used,budget},watts){
+  if(!current||current.used===null||budget===null||!Number.isFinite(watts)||watts<0)return null;
+  const extra=watts*(current.end-current.until)/3600000000;
+  const delta=used+extra-current.kwh;
+  const cut=budget>0&&watts>=budget?Math.floor(watts-budget)+1:0;
+  return {watts,extra,delta,cut};
+}
+
 // Compare energy at the last complete minute and power against the remaining budget.
 export function savingPrompt({used,expected,budget},watts){
   if(used===null||expected===null||budget===null||budget<=0)return null;
   if(used-expected>1e-9)return 'Above pace this half-hour';
-  if(watts!==null&&watts>budget)return 'Power above this half-hour’s budget';
+  if(watts!==null&&watts>=budget)return 'At risk of missing this half-hour’s target';
   return null;
 }
 
