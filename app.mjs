@@ -1,4 +1,4 @@
-import {Octopus} from './api.mjs?v=3';
+import {Octopus,RateLimitError} from './api.mjs?v=6';
 import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary} from './model.mjs?v=5';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
@@ -8,6 +8,19 @@ const now=()=>demo?demoNow:Date.now();
 const message=s=>{$('status').textContent=s;};
 function option(select,value,text){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}
 const storageName='octopus-power-down-progress:connection';
+const pollMs=120000;
+const cooldownKey=storageName+':telemetry-retry';
+let retryAt=0,limitedCount=0,lastPoll=0,lastDevice=null,lastSessionCheck=0,baselineFetched=0;
+function cooldown(){
+  try{return Math.max(retryAt,Number(localStorage.getItem(cooldownKey))||0);}
+  catch{return retryAt;}
+}
+function pauseTelemetry(error){
+  const delay=Math.max(error.delay,Math.min(60,5*2**limitedCount)*60000);
+  limitedCount++;
+  retryAt=Date.now()+delay;
+  try{localStorage.setItem(cooldownKey,String(retryAt));}catch{}
+}
 let saved=false, expanded=false, sessionsFailed=false, enrolled=false;
 function forget(){
   try{localStorage.removeItem(storageName);}
@@ -20,7 +33,7 @@ function disconnect(){
   reset();
 }
 function reset(){
-  sortKey='start';descending=true;
+  sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
   expanded=false;sessionsFailed=false;enrolled=false;
   $('results').replaceChildren();$('past').hidden=true;$('storage-note').textContent='';
   $('forget').hidden=!saved;$('refresh').disabled=false;
@@ -146,7 +159,8 @@ function render(){
   const last=live&&live.last,readingFresh=fresh&&last&&t-Date.parse(last.readAt)<180000;
   metric('watts',readingFresh?num(last.demand):null,'W');
   $('reading-time').textContent=readingFresh?`Reading ${time(Date.parse(last.readAt))}`:'No recent Home Mini reading';
-  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Refreshes every minute${fresh?'':' · Data stale'}`:'Waiting for telemetry';
+  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every 2 min${fresh?'':' · Data stale'}`:'Waiting for telemetry';
+  if(!demo&&retryAt>t)$('data-state').textContent='Home Mini rate limit · Retry at '+time(retryAt)+(fresh?'':' · No fresh data');
   $('breakdown').replaceChildren();
   $('dashboard').classList.toggle('idle',!selected);
   $('dashboard').classList.toggle('upcoming',!!selected&&selected.start>t);
@@ -169,29 +183,54 @@ function render(){
 }
 async function loadBaseline(c,m,e,g){
   const cacheKey=`${m.mpan}/${m.serial}/${e.id}`;
-  if(historyCache===cacheKey)return;
+  if(historyCache===cacheKey&&Date.now()-baselineFetched<1800000)return;
   if(!holidays){const data=await c.request('https://www.gov.uk/bank-holidays.json');if(g!==generation)return;const region=data[$('region').value];if(!region)throw new Error('Bank holidays unavailable. Baseline withheld.');holidays=new Set(region.events.map(e=>e.date));}
   const history=await c.history(m,e.start-91*86400000,e.start);
   if(g!==generation)return;
-  slots=baseline(e,history,allEvents,holidays);historyCache=cacheKey;
+  slots=baseline(e,history,allEvents,holidays);historyCache=cacheKey;baselineFetched=Date.now();
 }
 async function refresh(force=false){
-  if(demo){render();return;}if(!client||busy)return;
+  if(demo){render();return;}if(!client||busy||document.hidden||$('dashboard').hidden)return;
   busy=true;$('refresh').disabled=true;$('meter').disabled=true;$('event').disabled=true;const g=generation,c=client;let errors=[];
   try{
-    if(force||Date.now()-sessionTime>=15*60000){
-      try{const raw=await c.sessions();if(g!==generation)return;const normalized=normalizeEvents(raw);events=normalized.joined;allEvents=[...normalized.all,...normalized.joined];sessionTime=Date.now();sessionsFailed=false;enrolled=!!raw.account?.hasJoinedCampaign;populateEvents();historyCache=null;render();}
+    if(Date.now()-lastSessionCheck>=(force||sessionsFailed?60000:15*60000)){
+      lastSessionCheck=Date.now();
+      try{const raw=await c.sessions();if(g!==generation)return;const normalized=normalizeEvents(raw);events=normalized.joined;allEvents=[...normalized.all,...normalized.joined];sessionTime=Date.now();sessionsFailed=false;enrolled=!!raw.account?.hasJoinedCampaign;populateEvents();render();}
       catch(e){if(g!==generation)return;sessionsFailed=true;errors.push('Events: '+e.message);}
     }
+    if(document.hidden)return;
     const m=meter();
     if(m&&m.device){
-      try{const t=Date.now();const data=await c.telemetry(m,selected&&selected.start<t?selected.start:Math.floor(t/HALF)*HALF,t);if(g!==generation)return;live=data;if(!data.last)errors.push('No recent telemetry. Check your Home Mini is online.');}catch(e){errors.push('Home Mini: '+e.message);}
+      const t=Date.now();
+      retryAt=cooldown();
+      const active=selected&&selected.start<=t&&t<selected.end;
+      // An idle demand reading cannot provide the first event bucket.
+      const needsStart=active&&lastPoll<selected.start;
+      if(t>=retryAt && (lastDevice!==m.device||t-lastPoll>=pollMs||needsStart)){
+        lastPoll=t;lastDevice=m.device;
+        try{
+          const data=await c.telemetry(m,active?selected.start:null,t);
+          if(g!==generation)return;
+          live=data;limitedCount=0;retryAt=0;
+          if(!data.last)errors.push('No recent telemetry. Check your Home Mini is online.');
+        }catch(e){
+          if(g!==generation)return;
+          if(e instanceof RateLimitError)pauseTelemetry(e);
+          else errors.push('Home Mini: '+e.message);
+        }
+      }
     }else errors.push('No compatible smart import device found. Live tracking requires a Home Mini.');
-    if(selected&&m){try{await loadBaseline(c,m,selected,g);}catch(e){errors.push('Baseline: '+e.message);}}
+    if(selected&&m&&!document.hidden){try{await loadBaseline(c,m,selected,g);}catch(e){errors.push('Baseline: '+e.message);}}
     if(g!==generation)return;
     message(errors.join(' '));failures=errors.length?Math.min(failures+1,5):0;render();
   }finally{
-    if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);timer=setTimeout(refresh,Math.min(30*60000,60000*Math.pow(2,failures)));}
+    if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);
+      const t=Date.now();
+      const nextPoll=Math.max(retryAt,lastPoll+pollMs);
+      const nextStart=selected&&selected.start>t?selected.start:Infinity;
+      const normalDelay=Math.min(nextPoll>t?nextPoll-t:pollMs,Math.max(1000,lastSessionCheck+900000-t));
+      const delay=failures?Math.min(1800000,pollMs*2**failures):normalDelay;
+      if(!document.hidden)timer=setTimeout(refresh,Math.max(1000,Math.min(delay,nextStart-t)));}
   }
 }
 $('forget').onclick=disconnect;
@@ -258,12 +297,18 @@ $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('even
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.
 setInterval(()=>{
   if($('dashboard').hidden)return;
-  if(!busy&&selected&&selected.end<=now()){
+  if(!demo)$('refresh').disabled=busy||(now()-lastSessionCheck<60000 && (now()-lastPoll<pollMs||retryAt>now()));
+  if(!busy&&!document.hidden&&selected&&selected.end<=now()){
     populateEvents();refresh(true);
   }
   render();
 },1000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){render();if(live&&Date.now()-live.fetchedAt>60000)refresh();}});
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(timer);
+  if(document.hidden||$('dashboard').hidden)return;
+  if(selected&&selected.end<=now())populateEvents();
+  render();refresh();
+});
 window.addEventListener('pagehide',reset);
 $('demo').addEventListener('click',()=>{
   reset();demo=true;demoNow=Date.parse('2026-12-11T17:23:00Z');

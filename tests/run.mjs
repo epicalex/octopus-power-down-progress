@@ -1,7 +1,7 @@
 import {historyRows,sessionSummary} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
-import {Octopus,MAIN,BACK} from '../api.mjs';
+import {Octopus,MAIN,BACK,RateLimitError} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
 const start=Date.parse('2026-12-11T17:00:00Z'),event={start,end:start+2*HALF};
@@ -28,6 +28,24 @@ const client=new Octopus('fake-key','A-TEST',async(url,options)=>{calls.push({ur
 const meters=await client.meters();await client.sessions();const telemetry=await client.telemetry(meters[0],start,start+60000);
 test('API exchanges key once and uses correct endpoint auth',()=>{assert.equal(calls[0].url,MAIN);assert(!calls[0].options.headers.Authorization);assert.equal(calls[1].options.headers.Authorization,'JWT test-token');assert.equal(calls[2].url,BACK);assert.equal(calls[2].options.headers.Authorization,'test-token');assert.equal(calls.length,4);});
 test('telemetry Wh converts to kWh; demand stays watts',()=>{assert.equal(telemetry.rows[0].kwh,.25);assert.equal(Number(telemetry.last.demand),450);});
+const idle=new Octopus('fake','A-TEST',async(url,options)=>{
+  const {query}=JSON.parse(options.body);
+  assert.equal(query.match(/smartMeterTelemetry/g).length,1);
+  assert(!query.includes('HALF_HOURLY'));
+  return Response.json({data:{recent:[{readAt:new Date(start).toISOString(),demand:123}]}});
+});
+idle.token='test';idle.expires=Infinity;
+const demand=await idle.telemetry(meters[0],null,start);
+test('idle polling requests only recent demand',()=>assert.equal(demand.last.demand,123));
+test('active polling retains both energy and watts',()=>assert.equal(JSON.parse(calls[3].options.body).query.match(/smartMeterTelemetry/g).length,2));
+const limited=new Octopus('fake','A-TEST',async()=>Response.json({errors:[{extensions:{errorCode:'KT-CT-1199'}}]}));
+await assert.rejects(limited.auth(),RateLimitError);
+const blocked=new Octopus('fake','A-TEST',async()=>new Response(null,{status:429,headers:{'Retry-After':'600'}}));
+await assert.rejects(blocked.auth(),e=>e instanceof RateLimitError&&e.delay===600000);
+test('rate limits recognise retry dates and missing headers',()=>{
+  assert(new RateLimitError(new Date(Date.now()+60000).toUTCString()).delay>58000);
+  assert.equal(new RateLimitError(null).delay,0);
+});
 const bad=new Octopus('secret','A-TEST',async()=>({ok:true,json:async()=>({errors:[{message:'secret echoed'}]})}));
 try{await bad.auth();assert.fail('should reject');}catch(e){test('GraphQL errors do not leak server-echoed credentials',()=>assert(!e.message.includes('secret')));}
 const pagination=new Octopus('secret','A-TEST',async()=>({ok:true,json:async()=>({results:[],next:'https://evil.test/steal'})}));

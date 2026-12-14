@@ -35,7 +35,9 @@ The workflow runs calculation/API tests and publishes only the five app files. A
 - Converts `consumptionDelta` from Wh to kWh; keeps `demand` in W. Duplicate, null or missing buckets are unknown rather than zero.
 - Uses REST half-hour history, with pagination and origin/path checks, to calculate comparable-day baselines.
 - Shows remaining average watts, current watts, cumulative consumption against an estimated baseline, and a half-hour table.
-- Refreshes telemetry at most once per minute and events every 15 minutes; backs off after failures up to 30 minutes. Restores polling on return to the page. Refresh also checks bookings and results immediately.
+- Checks telemetry every two minutes while visible. Idle checks request only demand. Live checks also fetch event buckets. An event start or meter change can trigger an earlier reading. Refresh respects telemetry timing and checks bookings at most once a minute. Automatic session checks run every 15 minutes. Historical baseline data is reused for 30 minutes per selected event and meter.
+
+On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limits) reported 125/h per user for smartMeterTelemetry. Counting each alias separately gives 30 field calls/hour idle and 60/hour active per visible tab, excluding startup and changes. Other clients can share this allowance. On HTTP 429 or GraphQL KT-CT-1199 the app pauses telemetry for 5, 10, 20, 40 then 60 minutes, respecting longer Retry-After values when exposed. A retry timestamp is shared across tabs via localStorage, even if the key is not saved. Separate visible windows otherwise poll independently. See [Kraken rate limits](https://developer.oegb-kraken.energy/guides/graphql/api-basics/).
 
 ## Sessions and results
 
