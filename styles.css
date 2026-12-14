@@ -43,3 +43,9 @@
   #history .result-column{display:none}
   #history .compact{display:block;font-size:13px;white-space:normal}
 }
+#success-key{position:relative}
+#partial-toggle{width:18px;min-height:18px;margin:0 0 0 4px;padding:0;border:1px solid currentColor;border-radius:50%;background:transparent;color:inherit;font:700 12px/16px system-ui;vertical-align:middle;position:relative}
+#partial-toggle:after{content:'';position:absolute;inset:-8px}
+#partial-toggle:is(:hover,[aria-expanded=true]){color:var(--tone)}
+#partial-tip{position:absolute;z-index:1;bottom:calc(100% - 2px);left:50%;transform:translateX(-50%);width:min(100%,310px);padding:12px 15px;background:var(--bg);border:1px solid #515c7c;border-radius:12px;box-shadow:0 6px 20px #0005;color:var(--text);font-size:14px}
+#partial-tip a{white-space:nowrap}

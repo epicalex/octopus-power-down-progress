@@ -54,17 +54,35 @@ function showDashboard(){
   $('meter-label').hidden=$('meter-help').hidden=meters.length<=1;
   render();
 }
+const help=$('partial-help'),toggle=$('partial-toggle'),tip=$('partial-tip');
+function showHelp(open){
+  tip.hidden=!open;
+  toggle.setAttribute('aria-expanded',String(open));
+}
+let pinned=false;
+function closeHelp(){pinned=false;showHelp(false)}
+help.onpointerenter=e=>{if(e.pointerType==='mouse')showHelp(true)};
+help.onpointerleave=()=>{if(!pinned&&!tip.contains(document.activeElement))closeHelp()};
+toggle.onclick=()=>{pinned=!pinned;showHelp(pinned)};
+help.onfocusout=e=>{if(!help.contains(e.relatedTarget))closeHelp()};
+document.addEventListener('pointerdown',e=>{if(!help.contains(e.target))closeHelp()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!tip.hidden){
+    if(tip.contains(document.activeElement))toggle.focus();
+    closeHelp();
+  }
+});
 function renderSummary(past){
   const {counts,classified,total}=sessionSummary(past);
   $('saved-total').textContent=total===null?'—':total.toFixed(3)+' kWh';
   const bar=$('success-bar'),legend=$('success-key');
-  bar.replaceChildren();legend.replaceChildren();
+  bar.replaceChildren();legend.hidden=!classified;
   bar.toggleAttribute('hidden',!classified);
   $('success-title').textContent=classified?'Session success':'No confirmed outcomes yet';
   if(!classified)return;
   let offset=0;
   const percent=new Intl.NumberFormat('en-GB',{style:'percent',maximumFractionDigits:1});
-  for(const [state,label] of [['SUCCESS','Full'],['PARTIAL_SUCCESS','Partial'],['FAIL','Unsuccessful']]){
+  for(const state of ['SUCCESS','PARTIAL_SUCCESS','FAIL']){
     const share=counts[state]/classified;
     const segment=document.createElementNS('http://www.w3.org/2000/svg','rect');
     segment.setAttribute('x',offset);
@@ -73,11 +91,7 @@ function renderSummary(past){
     segment.setAttribute('class',state);
     bar.append(segment);
     offset+=share*100;
-    const item=document.createElement('div'),value=document.createElement('strong');
-    item.className=state;
-    value.textContent=percent.format(share);
-    item.append(label,value);
-    legend.append(item);
+    $('share-'+state).textContent=percent.format(share);
   }
 }
 let sortKey='start',descending=true;
