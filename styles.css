@@ -6,11 +6,7 @@
 #idle{background:linear-gradient(115deg,#193839,#19253b);border-color:#38776b}
 #idle h2{font-size:clamp(24px,4vw,32px)}
 #idle a{display:inline-block;padding:10px 0}
-#dashboard.idle .event-banner,#dashboard.idle .metric:not(.current),#dashboard.idle .chart-card,#dashboard.idle details,#dashboard.idle .actions a{display:none}
-#dashboard.idle .metrics{display:block}
-#dashboard.idle .current{display:grid;grid-template-columns:1fr auto;align-items:center}
-#dashboard.idle .current p,#dashboard.idle .current h2{margin:0}
-#dashboard.idle .current .number{grid-area:1/2/3/3;color:var(--mint)}
+#dashboard.idle .event-banner,#dashboard.idle .metrics,#dashboard.idle .chart-card,#dashboard.idle details,#dashboard.idle .actions a{display:none}
 #dashboard.upcoming .chart-card,#dashboard.upcoming .used-card{display:none}
 #dashboard.upcoming .metrics{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 #dashboard .dashboard-head button{flex-shrink:0;max-width:42%}

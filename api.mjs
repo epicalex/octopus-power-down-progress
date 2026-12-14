@@ -82,12 +82,12 @@ export class Octopus {
   }
   async sessions(){const d=await this.graphql(`{savingSessions{events(includeDev:false){id startAt endAt eventType} account(accountNumber:${q(this.account)}){hasJoinedCampaign joinedEvents{eventId startAt endAt eventType resultsStatus energyDeltaKwh rewardGivenInOctoPoints rewardGivenInPence}}}}`,true);if(!d.savingSessions) throw new Error('Saving Sessions unavailable.');return d.savingSessions;}
   async telemetry(meter,start,end){
-    const from=Math.min(start??end,end-5*60000);
-    const fields=start==null?'readAt demand':'readAt demand consumptionDelta';
-    const d=await this.graphql(`{recent:smartMeterTelemetry(deviceId:${q(meter.device)},grouping:ONE_MINUTE,start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){${fields}}}`);
+    if(start==null||start>end)return {rows:[],last:null};
+    const from=Math.min(start,end-5*60000);
+    const d=await this.graphql(`{recent:smartMeterTelemetry(deviceId:${q(meter.device)},grouping:ONE_MINUTE,start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){readAt demand consumptionDelta}}`);
     const recent=(d.recent||[]).filter(r=>Date.parse(r.readAt)<=end).sort((a,b)=>Date.parse(a.readAt)-Date.parse(b.readAt));
     const last=recent.filter(r=>num(r.demand)!==null).at(-1)??null;
-    const usage=start==null?{rows:[]}:minuteUsage(recent,start,end);
+    const usage=minuteUsage(recent,start,end);
     return {...usage,last,fetchedAt:Date.now()};
   }
   async history(meter,start,end){

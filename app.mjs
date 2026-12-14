@@ -1,4 +1,4 @@
-import {Octopus,RateLimitError} from './api.mjs?v=7';
+import {Octopus,RateLimitError} from './api.mjs?v=8';
 import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary} from './model.mjs?v=5';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
@@ -8,8 +8,9 @@ const now=()=>demo?demoNow:Date.now();
 const message=s=>{$('status').textContent=s;};
 function option(select,value,text){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}
 const storageName='octopus-power-down-progress:connection';
-function interval(t){
-  return selected&&selected.start<=t&&t<selected.end?60000:120000;
+const pollMs=60000;
+function isActive(t){
+  return !!selected && selected.start<=t && t<selected.end;
 }
 const cooldownKey=storageName+':telemetry-retry';
 let retryAt=0,limitedCount=0,lastPoll=0,lastDevice=null,lastSessionCheck=0,baselineFetched=0;
@@ -133,7 +134,7 @@ function populateEvents(){
   visible.forEach(e=>option($('event'),e.id,date(e.start)+' · '+time(e.start)+'–'+time(e.end)));
   selected=visible.find(e=>e.start<=t)||visible.find(e=>e.id===old)||visible[0]||null;
   if(selected)$('event').value=selected.id;
-  if(selected?.id!==old){slots=[];historyCache=null;}
+  if(selected?.id!==old){slots=[];historyCache=null;live=null;message('');}
   historyList();
 }
 function meter(){return meters[Number($('meter').value)];}
@@ -158,10 +159,13 @@ function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.a
 function render(){
   if($('dashboard').hidden)return;
   const t=now(),fresh=live&&t-live.fetchedAt<150000;
+  const active=isActive(t);
+  $('current-power').hidden=$('data-state').hidden=!active;
+  if(!active)live=null;
   const last=live&&live.last,readingFresh=fresh&&last&&t-Date.parse(last.readAt)<180000;
   metric('watts',readingFresh?num(last.demand):null,'W');
   $('reading-time').textContent=readingFresh?`Reading ${time(Date.parse(last.readAt))}`:'No recent Home Mini reading';
-  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every ${interval(t)===60000?'minute':'2 min'}${fresh?'':' · Data stale'}`:'Waiting for telemetry';
+  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every minute${fresh?'':' · Data stale'}`:'Waiting for telemetry';
   if(!demo&&retryAt>t)$('data-state').textContent='Home Mini rate limit · Retry at '+time(retryAt)+(fresh?'':' · No fresh data');
   $('breakdown').replaceChildren();
   $('dashboard').classList.toggle('idle',!selected);
@@ -206,37 +210,33 @@ async function refresh(force=false){
     }
     if(document.hidden)return;
     const m=meter();
-    if(m&&m.device){
-      const t=Date.now();
+    const t=Date.now();
+    if(isActive(t)&&m?.device){
       retryAt=cooldown();
-      const active=selected&&selected.start<=t&&t<selected.end;
-      // An idle demand reading cannot provide the first event bucket.
-      const needsStart=active&&lastPoll<selected.start;
-      if(t>=retryAt && (lastDevice!==m.device||t-lastPoll>=interval(t)||needsStart)){
+      const needsStart=lastPoll<selected.start;
+      if(t>=retryAt && (lastDevice!==m.device||t-lastPoll>=pollMs||needsStart)){
         lastPoll=t;lastDevice=m.device;
         try{
-          const data=await c.telemetry(m,active?selected.start:null,t);
+          const data=await c.telemetry(m,selected.start,t);
           if(g!==generation)return;
           live=data;limitedCount=0;retryAt=0;
-          if(!data.last&&!active)errors.push('No recent telemetry. Check your Home Mini is online.');
         }catch(e){
           if(g!==generation)return;
           if(e instanceof RateLimitError)pauseTelemetry(e);
           else errors.push('Home Mini: '+e.message);
         }
       }
-    }else errors.push('No compatible smart import device found. Live tracking requires a Home Mini.');
+    }else if(isActive(t))errors.push('No compatible smart import device found. Live tracking requires a Home Mini.');
     if(selected&&m&&!document.hidden){try{await loadBaseline(c,m,selected,g);}catch(e){errors.push('Baseline: '+e.message);}}
     if(g!==generation)return;
     message(errors.join(' '));failures=errors.length?Math.min(failures+1,5):0;render();
   }finally{
     if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);
       const t=Date.now();
-      const pollMs=interval(t);
-      const nextPoll=Math.max(retryAt,lastPoll+pollMs);
+      const nextPoll=isActive(t)&&meter()?.device?Math.max(retryAt,lastPoll+pollMs):Infinity;
       const nextStart=selected&&selected.start>t?selected.start:Infinity;
-      const normalDelay=Math.min(nextPoll>t?nextPoll-t:pollMs,Math.max(1000,lastSessionCheck+900000-t));
-      const delay=failures&&(!live||live.fetchedAt<lastPoll)?Math.min(1800000,pollMs*2**failures):normalDelay;
+      const normalDelay=Math.min(Math.max(1000,nextPoll-t),Math.max(1000,lastSessionCheck+900000-t));
+      const delay=failures&&(!live||live.fetchedAt<lastPoll)?Math.min(900000,pollMs*2**failures):normalDelay;
       if(!document.hidden)timer=setTimeout(refresh,Math.max(1000,Math.min(delay,nextStart-t)));}
   }
 }
@@ -304,7 +304,7 @@ $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('even
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.
 setInterval(()=>{
   if($('dashboard').hidden)return;
-  if(!demo)$('refresh').disabled=busy||(now()-lastSessionCheck<60000 && (now()-lastPoll<interval(now())||retryAt>now()));
+  if(!demo)$('refresh').disabled=busy||(now()-lastSessionCheck<60000 && (!isActive(now())||now()-lastPoll<pollMs||retryAt>now()));
   if(!busy&&!document.hidden&&selected&&selected.end<=now()){
     populateEvents();refresh(true);
   }

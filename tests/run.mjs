@@ -28,15 +28,9 @@ const client=new Octopus('fake-key','A-TEST',async(url,options)=>{calls.push({ur
 const meters=await client.meters();await client.sessions();const telemetry=await client.telemetry(meters[0],start,start+60000);
 test('API exchanges key once and uses correct endpoint auth',()=>{assert.equal(calls[0].url,MAIN);assert(!calls[0].options.headers.Authorization);assert.equal(calls[1].options.headers.Authorization,'JWT test-token');assert.equal(calls[2].url,BACK);assert.equal(calls[2].options.headers.Authorization,'test-token');assert.equal(calls.length,4);});
 test('telemetry Wh converts to kWh; demand stays watts',()=>{assert.equal(telemetry.rows[0].kwh,.25);assert.equal(Number(telemetry.last.demand),450);});
-const idle=new Octopus('fake','A-TEST',async(url,options)=>{
-  const {query}=JSON.parse(options.body);
-  assert.equal(query.match(/smartMeterTelemetry/g).length,1);
-  assert(!query.includes('HALF_HOURLY'));
-  return Response.json({data:{recent:[{readAt:new Date(start).toISOString(),demand:123}]}});
-});
-idle.token='test';idle.expires=Infinity;
+const idle=new Octopus('fake','A-TEST',async()=>assert.fail('Unexpected idle request'));
 const demand=await idle.telemetry(meters[0],null,start);
-test('idle polling requests only recent demand',()=>assert.equal(demand.last.demand,123));
+test('no event means no telemetry request',()=>assert.equal(demand.last,null));
 test('active polling uses one field for energy and watts',()=>{
   const query=JSON.parse(calls[3].options.body).query;
   assert.equal(query.match(/smartMeterTelemetry/g).length,1);
