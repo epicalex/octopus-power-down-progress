@@ -22,9 +22,14 @@ document.querySelector('iframe').onload = function () {
       return;
     }
     const traces = get('chart').querySelectorAll('polyline');
-    if (traces.length !== 2 || traces[1].points[0].y !== traces[0].points[0].y ||
-        !get('chart').textContent.includes('17:30') || !get('used').textContent.includes('0.118')) {
+    if (traces.length !== 2 || traces[0].points.length !== 3 || traces[1].points.length !== 44 ||
+        traces[1].points[31].y >= traces[1].points[30].y || traces[0].points[2].y >= traces[0].points[1].y ||
+        !get('chart').textContent.includes('17:30') || !get('used').textContent.includes('0.208')) {
       result.textContent = 'Half-hour chart failed';
+      return;
+    }
+    if (get('saving-prompt').hidden || !get('saving-target').textContent.includes('749 W until 18:00')) {
+      result.textContent = 'Saving prompt failed';
       return;
     }
     get('patterns').open = true;

@@ -62,3 +62,7 @@
 #patterns p{font-size:13px}
 #pattern-table tfoot{border-top:2px solid var(--muted);font-weight:700}
 @media(max-width:360px){.chart-heading{display:block;margin-bottom:8px}.chart-heading h2{margin-bottom:0}}
+#saving-prompt{margin:16px 0;padding:16px 18px;border:1px solid #896b3f;border-left:4px solid #ffce7a;border-radius:14px;background:#322a29}
+#saving-prompt h2{color:#ffce7a;margin:0 0 6px;font-size:18px}
+#saving-prompt strong{font-size:15px}
+#saving-prompt p{margin:6px 0 0;color:#e1d7ca;font-size:14px}

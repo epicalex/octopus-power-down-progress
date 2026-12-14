@@ -1,6 +1,6 @@
 import {historyRows,sessionSummary,updateBookings,outcomeGroups} from '../model.mjs';
 import assert from 'assert';
-import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
+import {HALF,baseline,eligibleDays,progress,cumulativeLines,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
@@ -33,6 +33,31 @@ test('boundary resets usage and late readings cannot carry over',()=>{
   assert.equal(late.budget,null);
 });
 test('null telemetry is unknown',()=>assert.equal(progress(event,slots,[{start,kwh:null}],start+1000).used,null));
+test('session lines carry forward totals across boundaries and stop at gaps',()=>{
+  const rows=[{start,kwh:.2,trace:[0,.12,.2]},{start:start+HALF,kwh:.1,trace:[0,.1]}];
+  const p=progress(event,slots,rows,start+1.5*HALF);
+  const lines=cumulativeLines(p.periods);
+  assert.deepEqual(lines.usage.map(d=>d.time),[start,start+.5*HALF,start+HALF,start+1.5*HALF]);
+  assert(Math.abs(lines.usage.at(-1).kwh-.3)<1e-9);
+  assert(Math.abs(lines.baseline.at(-1).kwh-1)<1e-9);
+  assert.equal(p.used,.1);
+  const gap=progress(event,slots,rows.slice(1),start+1.5*HALF);
+  assert.equal(cumulativeLines(gap.periods).usage.length,1);
+  assert.equal(gap.used,.1);
+});
+test('prompt covers recoverable overspend and unsustainable current demand',()=>{
+  const state={used:.2,expected:.15,budget:800};
+  assert(savingPrompt(state,400));
+  assert(savingPrompt({...state,used:.1},900));
+  assert.equal(savingPrompt({...state,used:.1},800),null);
+  assert.equal(savingPrompt({...state,used:.1},null),null);
+});
+test('no saving prompt for exhausted or unknown budgets',()=>{
+  const state={used:.2,expected:.15,budget:800};
+  for(const missing of [{budget:0},{budget:null},{expected:null},{used:null}]){
+    assert.equal(savingPrompt({...state,...missing},1200),null);
+  }
+});
 test('ended event has no remaining power budget',()=>assert.equal(progress(event,slots,[{start,kwh:.1},{start:start+HALF,kwh:.2}],event.end).budget,null));
 test('over budget clamps remaining watts at zero',()=>assert.equal(progress(event,slots,[{start,kwh:2}],start+1000).budget,0));
 test('summer slots match UK local time across DST',()=>{assert.equal(localParts(Date.parse('2026-07-01T16:00Z')).time,'17:00');assert.equal(localParts(start).time,'17:00');});

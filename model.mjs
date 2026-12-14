@@ -54,6 +54,32 @@ export function progress(event, slots, telemetry, now, through=now) {
   const budget=used===null||current.kwh===null?null:Math.max(0,(current.kwh-used)*1000/hours);
   return {periods,total,current,used,expected,budget};
 }
+// Chart totals span the session. Stop each series at its first unknown period.
+export function cumulativeLines(periods){
+  const baseline=[{time:periods[0].start,kwh:0}], usage=[{time:periods[0].start,kwh:0}];
+  for(const p of periods){
+    if(p.kwh===null)break;
+    baseline.push({time:p.end,kwh:baseline.at(-1).kwh+p.kwh});
+  }
+  for(const p of periods){
+    if(p.used===null)break;
+    const offset=usage.at(-1).kwh;
+    for(let i=1;i<p.trace.length;i++){
+      usage.push({time:p.start+(p.until-p.start)*i/(p.trace.length-1),kwh:offset+p.trace[i]});
+    }
+    if(p.until<p.end)break;
+  }
+  return {baseline,usage};
+}
+
+// Compare energy at the last complete minute and power against the remaining budget.
+export function savingPrompt({used,expected,budget},watts){
+  if(used===null||expected===null||budget===null||budget<=0)return null;
+  if(used-expected>1e-9)return 'Above pace this half-hour';
+  if(watts!==null&&watts>budget)return 'Power above this half-hour’s budget';
+  return null;
+}
+
 export function normalizeEvents(data) {
   const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
   const valid=e=>Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start;

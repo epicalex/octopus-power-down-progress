@@ -1,5 +1,5 @@
 import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
-import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=14';
+import {HALF,baseline,progress,cumulativeLines,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=15';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -198,7 +198,8 @@ function drawChart(result){
   const add=(name,attrs,text)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);if(text!==undefined)el.textContent=text;svg.append(el);return el;};
   if(!selected||!slots.length){add('text',{x:width/2,y:130,'text-anchor':'middle'},'No event data yet');return;}
   const {periods,current}=result;
-  const max=Math.ceil(Math.max(.1,...periods.flatMap(p=>[p.kwh??0,p.used??0]))*1.05*25)/25;
+  const lines=cumulativeLines(periods);
+  const max=Math.ceil(Math.max(.1,lines.baseline.at(-1).kwh,lines.usage.at(-1).kwh)*1.05*25)/25;
   const left=44,step=(right-left)/periods.length,y=v=>212-v/max*185;
   const tickEvery=Math.ceil(60/step);
   for(let i=0;i<=4;i++){
@@ -213,13 +214,21 @@ function drawChart(result){
     if(!i || (i%tickEvery===0 && right-x>=60)){
       add('text',{x,y:244,'text-anchor':i?'middle':'start'},time(p.start));
     }
-    if(p.kwh!==null)add('line',{x1:x,x2:x+step,y1:y(0),y2:y(p.kwh),stroke:'#ff87b5','stroke-width':3,'stroke-dasharray':'7 6'});
-    if(p.used===null)return;
-    const end=x+step*(p.until-p.start)/HALF;
-    const points=p.trace.map((v,j)=>`${x+(end-x)*j/(p.trace.length-1)},${y(v)}`);
-    add('polyline',{points:points.join(' '),fill:'none',stroke:'#96f7d1','stroke-width':3,'stroke-linejoin':'round'});
-    add('circle',{cx:end,cy:y(p.used),r:p===current?5:3,fill:'#96f7d1'});
   });
+  const x=t=>left+step*(t-selected.start)/HALF;
+  function plot(series,stroke,dashed=false){
+    if(series.length<2)return;
+    const points=series.map(p=>`${x(p.time)},${y(p.kwh)}`).join(' ');
+    add('polyline',{points,fill:'none',stroke,'stroke-width':3,'stroke-linejoin':'round',
+      ...(dashed?{'stroke-dasharray':'7 6'}:{})});
+    const last=series.at(-1);
+    if(!dashed)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:stroke});
+  }
+  plot(lines.baseline,'#ff87b5',true);
+  plot(lines.usage,'#96f7d1');
+  if(periods.some(p=>p.until>p.start&&p.used===null)){
+    $('chart-caption').textContent='Missing readings · Usage stops at the first gap.';
+  }
   add('text',{x:right,y:244,'text-anchor':'end'},time(selected.end));
 }
 function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.append(value===null?'—':Number(value).toFixed(digits)+' ');if(value!==null){const small=document.createElement('small');small.textContent=unit;el.append(small);}}
@@ -238,6 +247,7 @@ function render(){
   $('dashboard').classList.toggle('idle',!selected);
   $('dashboard').classList.toggle('upcoming',!!selected&&selected.start>t);
   $('idle').hidden=!!selected;
+  if(!active)$('saving-prompt').hidden=true;
   if(!selected){
     $('idle-title').textContent=sessionsFailed?'Sessions unavailable':!sessionTime?'Checking sessions…':!enrolled?'Join Saving Sessions':'No Power Down booked';
     $('idle-copy').textContent=sessionsFailed?'Refresh to try again.':!sessionTime?'':!enrolled?'Sign up with Octopus to take part.':'Join a session with Octopus. It will appear here automatically.';
@@ -250,11 +260,20 @@ function render(){
   const result=progress(selected,slots,live?live.rows:[],t,through);
   const period=result.current;
   const canUse=period&&(t<=period.start||(fresh&&through>period.start&&t-through<180000&&result.used!==null));
+  const prompt=active&&canUse&&fresh&&retryAt<=t
+    ?savingPrompt(result,readingFresh?num(last.demand):null):null;
+  if(prompt){
+    const target=`You could still save. Aim for an average below ${Math.ceil(result.budget)} W until ${time(period.end)}.`;
+    // Avoid repeating a screen reader announcement on each clock tick.
+    if($('saving-title').textContent!==prompt)$('saving-title').textContent=prompt;
+    if($('saving-target').textContent!==target)$('saving-target').textContent=target;
+  }
+  $('saving-prompt').hidden=!prompt;
   $('budget-period').textContent=period?'Average watts · '+time(period.start)+'–'+time(period.end):'—';
   if(live?.through!=null&&t>selected.start&&retryAt<=t){
     $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
   }
-  metric('budget',slots.length&&canUse?result.budget:null,'W');metric('used',slots.length&&canUse?result.used:null,'kWh',3);metric('total',result.total,'kWh',3);
+  metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('used',slots.length&&canUse?result.used:null,'kWh',3);metric('total',result.total,'kWh',3);
   $('comparison').textContent=result.used!==null&&result.expected!==null&&canUse&&slots.length?`${Math.abs(result.expected-result.used).toFixed(3)} kWh ${result.used<=result.expected?'below':'above'} baseline so far`:'Incomplete data. Comparison unavailable.';
   for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=slots.some(s=>s.kwh===null)?'Baseline incomplete. Missing periods are not estimated.':`Estimated baseline · ${slots.length?slots[0].samples.length:0} comparable days${fresh?'':' · Usage may be stale'}`;
@@ -407,9 +426,9 @@ $('demo').addEventListener('click',()=>{
   slots=[{start:selected.start,end:selected.start+HALF,kwh:.48,samples:Array.from({length:10},()=>({kwh:.48}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
   const readings=Array.from({length:43},(_,i)=>({
     readAt:new Date(selected.start+i*60000).toISOString(),
-    consumptionDelta:i<8?6:i<17?21:i<30?8:i<35?14:6
+    consumptionDelta:i<8?6:i<17?21:i<30?8:i<35?8:21
   }));
-  live={...minuteUsage(readings,selected.start,demoNow),last:{readAt:new Date(demoNow-30000).toISOString(),demand:370},fetchedAt:demoNow};showDashboard();render();
+  live={...minuteUsage(readings,selected.start,demoNow),last:{readAt:new Date(demoNow-30000).toISOString(),demand:1260},fetchedAt:demoNow};showDashboard();render();
 });
 
 function restore(){
