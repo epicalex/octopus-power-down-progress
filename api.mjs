@@ -66,7 +66,7 @@ export class Octopus {
       for(const m of p.meters||[]) if(!result.some(x=>x.mpan===p.mpan&&x.serial===m.serialNumber)) result.push({mpan:p.mpan,serial:m.serialNumber,device:m.smartImportElectricityMeter&&m.smartImportElectricityMeter.deviceId});
     } return result;
   }
-  async sessions(){const d=await this.graphql(`{savingSessions{events(includeDev:false){id startAt endAt eventType} account(accountNumber:${q(this.account)}){hasJoinedCampaign joinedEvents{eventId startAt endAt eventType}}}}`,true);if(!d.savingSessions) throw new Error('Saving Sessions unavailable.');return d.savingSessions;}
+  async sessions(){const d=await this.graphql(`{savingSessions{events(includeDev:false){id startAt endAt eventType} account(accountNumber:${q(this.account)}){hasJoinedCampaign joinedEvents{eventId startAt endAt eventType resultsStatus energyDeltaKwh rewardGivenInOctoPoints rewardGivenInPence}}}}`,true);if(!d.savingSessions) throw new Error('Saving Sessions unavailable.');return d.savingSessions;}
   async telemetry(meter,start,end){
     const field=(from,group)=>`smartMeterTelemetry(deviceId:${q(meter.device)},grouping:${group},start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){readAt consumptionDelta demand}`;
     const d=await this.graphql(`{buckets:${field(start,'HALF_HOURLY')} recent:${field(end-5*60000,'ONE_MINUTE')}}`);

@@ -35,7 +35,11 @@ The workflow runs calculation/API tests and publishes only the five app files. A
 - Converts `consumptionDelta` from Wh to kWh; keeps `demand` in W. Duplicate, null or missing buckets are unknown rather than zero.
 - Uses REST half-hour history, with pagination and origin/path checks, to calculate comparable-day baselines.
 - Shows remaining average watts, current watts, cumulative consumption against an estimated baseline, and a half-hour table.
-- Refreshes telemetry at most once per minute and events every 15 minutes; backs off after failures up to 30 minutes. Restores polling on return to the page. A reload intentionally requires the key again.
+- Refreshes telemetry at most once per minute and events every 15 minutes; backs off after failures up to 30 minutes. Restores polling on return to the page. Refresh also checks bookings and results immediately.
+
+## Sessions and results
+
+A single meter is selected silently. With no live or booked session, the dashboard shows current demand, a link to Octopus and any past results. Ended Power Downs move into history, newest first. The list uses only joined TURN_DOWN events returned by Octopus. Results show the reported status, rewarded energy and Octopoints or cash when supplied. Pending, unavailable and zero are distinct. The API may return a limited history.
 
 ## Baseline decisions
 
@@ -53,11 +57,11 @@ Current power is hidden if the last one-minute reading is over three minutes old
 
 ## Security
 
-Keys, tokens, account details and consumption stay in JavaScript memory. Nothing is written to localStorage, sessionStorage, IndexedDB, cookies, caches or a service worker. Inputs are cleared on connection. Disconnect aborts requests and drops credentials and data. Navigation away clears app state. This reduces persistence but is not a guarantee of forensic erasure from browser memory.
+“Remember on this device” defaults to on. After account discovery the app stores the Octopus key and holiday region in browser localStorage and reconnects on reload. The key is unencrypted. All scripts running on the same origin, including other GitHub Pages projects under the same hostname, can read it. Use a dedicated origin for stronger isolation. Uncheck the option on shared devices. Disconnect & forget removes the saved entry. Close any other open tabs to end their in-memory sessions too. Tokens, accounts, meter readings and session results are kept in memory only.
 
 Credentials go directly to fixed Octopus HTTPS endpoints; no proxy or GitHub server receives them. Requests omit cookies, do not cache responses and suppress referrers. GraphQL string values are JSON-escaped. Response errors are sanitised so server-echoed keys cannot reach the UI. Remote data is rendered with textContent, not innerHTML. A Content Security Policy disallows third-party scripts and restricts connections to Octopus and GOV.UK. External dependencies, fonts and analytics are absent.
 
-The Octopus key has broad account access: only enter it in a trusted deployment. Anyone able to alter deployed JavaScript can read entered keys. Protect repository write access and review workflow changes. Client-side encryption with a key stored beside the ciphertext would not fix this, so persistence is deliberately omitted.
+The Octopus key has broad account access: only enter it in a trusted deployment. Anyone able to alter deployed JavaScript can read entered keys. Protect repository write access and review workflow changes.
 
 ## Notifications
 

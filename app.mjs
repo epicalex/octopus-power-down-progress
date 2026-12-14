@@ -1,5 +1,5 @@
-import {Octopus} from './api.mjs?v=2';
-import {HALF,baseline,progress,normalizeEvents,num} from './model.mjs';
+import {Octopus} from './api.mjs?v=3';
+import {HALF,baseline,progress,normalizeEvents,num,outcome} from './model.mjs?v=3';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -7,21 +7,59 @@ let client=null,generation=0,busy=false,timer,failures=0,sessionTime=0,live=null
 const now=()=>demo?demoNow:Date.now();
 const message=s=>{$('status').textContent=s;};
 function option(select,value,text){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}
+const storageName='octopus-power-down-progress:connection';
+let saved=false, expanded=false, sessionsFailed=false, enrolled=false;
+function forget(){
+  try{localStorage.removeItem(storageName);}
+  catch {if(saved){$('storage-note').textContent=$('connect-status').textContent='Could not remove key. Clear browser site data.';return false;}}
+  saved=false;$('forget').hidden=true;
+  return true;
+}
+function disconnect(){
+  if(!demo&&!forget())return;
+  reset();
+}
 function reset(){
+  expanded=false;sessionsFailed=false;enrolled=false;
+  $('results').replaceChildren();$('past').hidden=true;$('storage-note').textContent='';
+  $('forget').hidden=!saved;$('refresh').disabled=false;
+  $('meter-label').hidden=$('meter-help').hidden=$('event-label').hidden=true;
   generation++;if(client)client.close();client=null;clearTimeout(timer);busy=false;failures=0;sessionTime=0;live=null;slots=[];events=[];allEvents=[];meters=[];selected=null;historyCache=null;holidays=null;demo=false;
   $('key').value='';$('account').replaceChildren();
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent='Connect';
   ['meter','event','breakdown','chart'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
-function showDashboard(){ $('setup').hidden=true;$('dashboard').hidden=false;$('mode').textContent=demo?'DEMO · SAMPLE DATA':'YOUR METER';$('disconnect').textContent=demo?'Exit demo':'Disconnect'; }
+function showDashboard(){
+  $('setup').hidden=true;$('dashboard').hidden=false;
+  $('mode').textContent=demo?'DEMO · SAMPLE DATA':'YOUR METER';
+  $('disconnect').textContent=demo?'Exit demo':saved?'Disconnect & forget':'Disconnect';
+  $('meter-label').hidden=$('meter-help').hidden=meters.length<=1;
+  render();
+}
+function historyList(){
+  const past=events.filter(e=>e.end<=now()).reverse();
+  $('past').hidden=!past.length;
+  $('more').hidden=past.length<=5;
+  $('more').textContent=expanded?'Show fewer':'Show all ('+past.length+')';
+  $('results').replaceChildren();
+  for(const e of past.slice(0,expanded?past.length:5)){
+    const row=document.createElement('li'),when=document.createElement('span'),result=document.createElement('strong');
+    when.textContent=new Date(e.start).toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric'})+' · '+time(e.start)+'–'+time(e.end);
+    result.textContent=outcome(e);
+    row.append(when,result);$('results').append(row);
+  }
+}
+$('more').onclick=()=>{expanded=!expanded;historyList();};
 function populateEvents(){
-  const old=selected&&selected.id;$('event').replaceChildren();
-  const visible=events.filter(e=>e.end>now()-86400000);
-  visible.forEach(e=>option($('event'),e.id,`${date(e.start)} · ${time(e.start)}–${time(e.end)}`));
-  selected=visible.find(e=>e.id===old)||visible.find(e=>e.end>now())||visible[visible.length-1]||null;
-  if(selected)$('event').value=selected.id;else option($('event'),'','No joined Power Down events');
-  if(!selected||selected.id!==old){slots=[];live=null;historyCache=null;}
+  const old=selected?.id,t=now(),visible=events.filter(e=>e.end>t);
+  $('event').replaceChildren();
+  $('event-label').hidden=visible.length<=1;
+  visible.forEach(e=>option($('event'),e.id,date(e.start)+' · '+time(e.start)+'–'+time(e.end)));
+  selected=visible.find(e=>e.start<=t)||visible.find(e=>e.id===old)||visible[0]||null;
+  if(selected)$('event').value=selected.id;
+  if(selected?.id!==old){slots=[];historyCache=null;}
+  historyList();
 }
 function meter(){return meters[Number($('meter').value)];}
 function drawChart(result){
@@ -50,7 +88,14 @@ function render(){
   $('reading-time').textContent=readingFresh?`Reading ${time(Date.parse(last.readAt))}`:'No recent Home Mini reading';
   $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Refreshes every minute${fresh?'':' · Data stale'}`:'Waiting for telemetry';
   $('breakdown').replaceChildren();
-  if(!selected){$('event-state').textContent='No joined event';$('event-time').textContent='Waiting for your next session';$('countdown').textContent='';['budget','used','total'].forEach(id=>metric(id,null,''));$('comparison').textContent='Join a Power Down event at Octopus.';$('chart-caption').textContent='Select an event to see progress.';drawChart(null);return;}
+  $('dashboard').classList.toggle('idle',!selected);
+  $('dashboard').classList.toggle('upcoming',!!selected&&selected.start>t);
+  $('idle').hidden=!!selected;
+  if(!selected){
+    $('idle-title').textContent=sessionsFailed?'Sessions unavailable':!sessionTime?'Checking sessions…':!enrolled?'Join Saving Sessions':'No Power Down booked';
+    $('idle-copy').textContent=sessionsFailed?'Refresh to try again.':!sessionTime?'':!enrolled?'Sign up with Octopus to take part.':'Join a session with Octopus. It will appear here automatically.';
+    return;
+  }
   const state=t<selected.start?'Upcoming':t<selected.end?'In progress':'Ended';
   $('event-state').textContent=state;$('event-time').textContent=`${date(selected.start)} · ${time(selected.start)}–${time(selected.end)}`;
   $('countdown').textContent=state==='Ended'?'':`${Math.ceil(((state==='Upcoming'?selected.start:selected.end)-t)/60000)} min ${state==='Upcoming'?'to start':'left'}`;
@@ -70,13 +115,13 @@ async function loadBaseline(c,m,e,g){
   if(g!==generation)return;
   slots=baseline(e,history,allEvents,holidays);historyCache=cacheKey;
 }
-async function refresh(){
+async function refresh(force=false){
   if(demo){render();return;}if(!client||busy)return;
   busy=true;$('refresh').disabled=true;$('meter').disabled=true;$('event').disabled=true;const g=generation,c=client;let errors=[];
   try{
-    if(Date.now()-sessionTime>=15*60000){
-      try{const raw=await c.sessions();if(g!==generation)return;const normalized=normalizeEvents(raw);events=normalized.joined;allEvents=[...normalized.all,...normalized.joined];sessionTime=Date.now();populateEvents();historyCache=null;if(!raw.account||!raw.account.hasJoinedCampaign)errors.push('Join Saving Sessions in your Octopus account.');}
-      catch(e){errors.push('Events: '+e.message);}
+    if(force||Date.now()-sessionTime>=15*60000){
+      try{const raw=await c.sessions();if(g!==generation)return;const normalized=normalizeEvents(raw);events=normalized.joined;allEvents=[...normalized.all,...normalized.joined];sessionTime=Date.now();sessionsFailed=false;enrolled=!!raw.account?.hasJoinedCampaign;populateEvents();historyCache=null;render();}
+      catch(e){if(g!==generation)return;sessionsFailed=true;errors.push('Events: '+e.message);}
     }
     const m=meter();
     if(m&&m.device){
@@ -89,7 +134,8 @@ async function refresh(){
     if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);timer=setTimeout(refresh,Math.min(30*60000,60000*Math.pow(2,failures)));}
   }
 }
-$('cancel').addEventListener('click',()=>{reset();$('key').focus();});
+$('forget').onclick=disconnect;
+$('cancel').addEventListener('click',()=>{disconnect();$('key').focus();});
 $('connect').addEventListener('submit',async e=>{
   e.preventDefault();
   const button=$('connect-button'), status=$('connect-status'), picker=$('account');
@@ -97,6 +143,7 @@ $('connect').addEventListener('submit',async e=>{
   if(!client){
     const key=$('key').value.trim();
     if(!key){status.textContent='Enter your API key.';return;}
+    if(!$('remember').checked&&!forget())return;
     reset();
     client=new Octopus(key);
   }
@@ -107,6 +154,15 @@ $('connect').addEventListener('submit',async e=>{
       status.textContent='Finding accounts…';
       const accounts=await c.accounts();
       if(g!==generation)return;
+      if($('remember').checked){
+        try{
+          localStorage.setItem(storageName,JSON.stringify({key:c.key,region:$('region').value}));
+          saved=true;
+        }catch{
+          $('storage-note').textContent='Could not save key. Keep this page open.';
+        }
+      }
+      $('forget').hidden=true;
       if(accounts.length>1){
         option(picker,'','Choose an account');
         for(const number of accounts)option(picker,number,number);
@@ -134,19 +190,39 @@ $('connect').addEventListener('submit',async e=>{
     if(g===generation)button.disabled=false;
   }
 });
-$('disconnect').addEventListener('click',reset);
-$('refresh').addEventListener('click',()=>{if(!busy)refresh();});
+$('disconnect').addEventListener('click',disconnect);
+$('refresh').addEventListener('click',()=>{if(!busy)refresh(true);});
 function changed(){if(busy){message('Wait for the current refresh, then change selection.');return;}slots=[];live=null;historyCache=null;render();refresh();}
 $('meter').addEventListener('change',changed);
 $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('event').value)||null;changed();});
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.
-setInterval(()=>{$('meter').disabled=busy;$('event').disabled=busy;render();},1000);
+setInterval(()=>{
+  if($('dashboard').hidden)return;
+  if(!busy&&selected&&selected.end<=now()){
+    populateEvents();refresh(true);
+  }
+  render();
+},1000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){render();if(live&&Date.now()-live.fetchedAt>60000)refresh();}});
 window.addEventListener('pagehide',reset);
 $('demo').addEventListener('click',()=>{
   reset();demo=true;demoNow=Date.parse('2026-12-11T17:23:00Z');
-  selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};events=[selected];allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
+  selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};events=[{id:'past',start:selected.start-86400000,end:selected.end-86400000,resultsStatus:'SUCCESS',rewarded:0.34,points:68},selected];allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
   $('meter').replaceChildren();option($('meter'),0,'Sample meter');populateEvents();
   slots=[{start:selected.start,end:selected.start+HALF,kwh:.48,samples:Array.from({length:10},()=>({kwh:.48}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
   live={rows:[{start:selected.start,kwh:.142}],last:{readAt:new Date(demoNow-30000).toISOString(),demand:370},fetchedAt:demoNow};showDashboard();render();
 });
+
+function restore(){
+  if(client||demo)return;
+  try{
+    const connection=JSON.parse(localStorage.getItem(storageName));
+    if(!connection?.key||typeof connection.key!=='string')return;
+    saved=true;$('forget').hidden=false;$('remember').checked=true;
+    if(['scotland','england-and-wales'].includes(connection.region))$('region').value=connection.region;
+    $('key').disabled=true;client=new Octopus(connection.key);
+    $('connect').requestSubmit();
+  }catch{ reset();$('remember').checked=false;$('connect-status').textContent='Storage unavailable. Enter your key to connect.'; }
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)restore();});
+restore();

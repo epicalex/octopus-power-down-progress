@@ -52,7 +52,21 @@ export function progress(event, slots, telemetry, now) {
     budget:valid&&total!==null&&remaining>0?Math.max(0,(total-used)*1000/remaining):null};
 }
 export function normalizeEvents(data) {
-  const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType});
+  const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
   const valid=e=>Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start;
   return {all:(data.events||[]).map(map).filter(valid),joined:((data.account||{}).joinedEvents||[]).map(map).filter(valid).filter(e=>e.type==='TURN_DOWN').sort((a,b)=>a.start-b.start)};
+}
+
+export function outcome(e) {
+  const labels={SUCCESS:'Successful',PARTIAL_SUCCESS:'Partial success',FAIL:'Unsuccessful',MISSING_READINGS:'Missing readings'};
+  const state=e.resultsStatus;
+  if(state==='CALCULATING'||state==='UPCOMING')return 'Results pending';
+  const details=[];
+  if(labels[state])details.push(labels[state]);
+  if(state!=='MISSING_READINGS'){
+    if(e.rewarded!==null && e.rewarded!==undefined)details.push(e.rewarded+' kWh rewarded');
+    if(e.points!=null)details.push(e.points.toLocaleString('en-GB')+' Octopoints');
+    else if(e.pence!=null)details.push('£'+(e.pence/100).toFixed(2));
+  }
+  return details.join(' · ')||'Results unavailable';
 }

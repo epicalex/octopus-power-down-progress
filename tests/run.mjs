@@ -1,3 +1,4 @@
+import {outcome} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK} from '../api.mjs';
@@ -54,4 +55,12 @@ try {
   test('multiple accounts require explicit selection before loading meters',()=>assert.strictEqual(auto.account,null));
   auto.close();
 } finally {globalThis.fetch=nativeFetch;}
+test('joined outcomes preserve zero, pending and unavailable rewards',()=>{
+  const joinedEvents=['SUCCESS','CALCULATING','FAIL','MISSING_READINGS',null].map((resultsStatus,i)=>({
+    eventId:i,eventType:'TURN_DOWN',startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),
+    resultsStatus,rewardGivenInOctoPoints:[42,0,0,null,null][i],energyDeltaKwh:i===0?0.25:null
+  }));
+  assert.deepEqual(normalizeEvents({account:{joinedEvents}}).joined.map(outcome),
+    ['Successful · 0.25 kWh rewarded · 42 Octopoints','Results pending','Unsuccessful · 0 Octopoints','Missing readings','Results unavailable']);
+});
 console.log(`${tests} checks passed`);
