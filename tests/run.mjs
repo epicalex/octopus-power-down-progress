@@ -1,7 +1,7 @@
 import {historyRows,sessionSummary} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
-import {Octopus,MAIN,BACK,RateLimitError} from '../api.mjs';
+import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
 const start=Date.parse('2026-12-11T17:00:00Z'),event={start,end:start+2*HALF};
@@ -23,7 +23,7 @@ test('duplicate history is unknown',()=>assert.equal(baseline(event,[...history,
 test('non-half-hour event fails explicitly',()=>assert.throws(()=>baseline({...event,start:start+1000},history,[],new Set())));
 test('only joined TURN_DOWN events are tracked',()=>{const result=normalizeEvents({events:[],account:{joinedEvents:[{eventId:1,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_UP'},{eventId:2,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_DOWN'}]}});assert.equal(result.joined.length,1);assert.equal(result.joined[0].id,'2');});
 // API tests use injected transport; no customer credentials or network calls.
-const calls=[];const replies=[{data:{obtainKrakenToken:{token:'test-token'}}},{data:{account:{electricityAgreements:[{meterPoint:{mpan:'123',direction:'IMPORT',meters:[{serialNumber:'abc',smartImportElectricityMeter:{deviceId:'dev'}}]}}]}}},{data:{savingSessions:{events:[],account:{joinedEvents:[]}}}},{data:{buckets:[{readAt:new Date(start).toISOString(),consumptionDelta:'250',demand:null}],recent:[{readAt:new Date(start).toISOString(),demand:'450'}]}}];
+const calls=[];const replies=[{data:{obtainKrakenToken:{token:'test-token'}}},{data:{account:{electricityAgreements:[{meterPoint:{mpan:'123',direction:'IMPORT',meters:[{serialNumber:'abc',smartImportElectricityMeter:{deviceId:'dev'}}]}}]}}},{data:{savingSessions:{events:[],account:{joinedEvents:[]}}}},{data:{recent:[{readAt:new Date(start).toISOString(),consumptionDelta:'250',demand:'450'}]}}];
 const client=new Octopus('fake-key','A-TEST',async(url,options)=>{calls.push({url,options});return{ok:true,json:async()=>replies.shift()};});
 const meters=await client.meters();await client.sessions();const telemetry=await client.telemetry(meters[0],start,start+60000);
 test('API exchanges key once and uses correct endpoint auth',()=>{assert.equal(calls[0].url,MAIN);assert(!calls[0].options.headers.Authorization);assert.equal(calls[1].options.headers.Authorization,'JWT test-token');assert.equal(calls[2].url,BACK);assert.equal(calls[2].options.headers.Authorization,'test-token');assert.equal(calls.length,4);});
@@ -37,7 +37,22 @@ const idle=new Octopus('fake','A-TEST',async(url,options)=>{
 idle.token='test';idle.expires=Infinity;
 const demand=await idle.telemetry(meters[0],null,start);
 test('idle polling requests only recent demand',()=>assert.equal(demand.last.demand,123));
-test('active polling retains both energy and watts',()=>assert.equal(JSON.parse(calls[3].options.body).query.match(/smartMeterTelemetry/g).length,2));
+test('active polling uses one field for energy and watts',()=>{
+  const query=JSON.parse(calls[3].options.body).query;
+  assert.equal(query.match(/smartMeterTelemetry/g).length,1);
+  assert(query.includes('ONE_MINUTE')&&query.includes('consumptionDelta')&&query.includes('demand'));
+});
+test('minute usage handles slot boundaries, partial minutes, late data and gaps',()=>{
+  const reads=Array.from({length:34},(_,i)=>({readAt:new Date(start+(i-1)*60000).toISOString(),consumptionDelta:5}));
+  const end=start+31.5*60000;
+  const usage=minuteUsage(reads,start,end);
+  assert.deepEqual(usage.rows.map(r=>r.kwh),[.15,.005]);
+  assert.equal(usage.through,start+31*60000);
+  assert.equal(minuteUsage(reads.slice(0,31),start,end).through,start+HALF);
+  assert.equal(minuteUsage([...reads,reads[3]],start,end).rows[0].kwh,null);
+  reads.splice(3,1);
+  assert.equal(minuteUsage(reads,start,end).rows[0].kwh,null);
+});
 const limited=new Octopus('fake','A-TEST',async()=>Response.json({errors:[{extensions:{errorCode:'KT-CT-1199'}}]}));
 await assert.rejects(limited.auth(),RateLimitError);
 const blocked=new Octopus('fake','A-TEST',async()=>new Response(null,{status:429,headers:{'Retry-After':'600'}}));

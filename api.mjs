@@ -1,4 +1,4 @@
-import {num} from './model.mjs';
+import {num,HALF} from './model.mjs';
 export const MAIN='https://api.octopus.energy/v1/graphql/';
 export const BACK='https://api.backend.octopus.energy/v1/graphql/';
 export const q=JSON.stringify;
@@ -82,12 +82,13 @@ export class Octopus {
   }
   async sessions(){const d=await this.graphql(`{savingSessions{events(includeDev:false){id startAt endAt eventType} account(accountNumber:${q(this.account)}){hasJoinedCampaign joinedEvents{eventId startAt endAt eventType resultsStatus energyDeltaKwh rewardGivenInOctoPoints rewardGivenInPence}}}}`,true);if(!d.savingSessions) throw new Error('Saving Sessions unavailable.');return d.savingSessions;}
   async telemetry(meter,start,end){
-    const field=(from,group)=>`smartMeterTelemetry(deviceId:${q(meter.device)},grouping:${group},start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){readAt consumptionDelta demand}`;
-    const buckets=start==null?'':'buckets:'+field(start,'HALF_HOURLY');
-    const d=await this.graphql(`{${buckets} recent:${field(end-5*60000,'ONE_MINUTE')}}`);
-    const rows=(d.buckets||[]).map(r=>({start:Date.parse(r.readAt),kwh:num(r.consumptionDelta)===null?null:Number(r.consumptionDelta)/1000}));
-    const recent=(d.recent||[]).filter(r=>num(r.demand)!==null&&Date.parse(r.readAt)<=end).sort((a,b)=>Date.parse(a.readAt)-Date.parse(b.readAt));
-    return {rows,last:recent[recent.length-1]||null,fetchedAt:Date.now()};
+    const from=Math.min(start??end,end-5*60000);
+    const fields=start==null?'readAt demand':'readAt demand consumptionDelta';
+    const d=await this.graphql(`{recent:smartMeterTelemetry(deviceId:${q(meter.device)},grouping:ONE_MINUTE,start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){${fields}}}`);
+    const recent=(d.recent||[]).filter(r=>Date.parse(r.readAt)<=end).sort((a,b)=>Date.parse(a.readAt)-Date.parse(b.readAt));
+    const last=recent.filter(r=>num(r.demand)!==null).at(-1)??null;
+    const usage=start==null?{rows:[]}:minuteUsage(recent,start,end);
+    return {...usage,last,fetchedAt:Date.now()};
   }
   async history(meter,start,end){
     const root=`https://api.octopus.energy/v1/electricity-meter-points/${encodeURIComponent(meter.mpan)}/meters/${encodeURIComponent(meter.serial)}/consumption/`;
@@ -101,4 +102,27 @@ export class Octopus {
     }
     if(url) throw new Error('Usage history exceeds the supported range.');return rows;
   }
+}
+
+// readAt marks the start of a minute. Exclude partial minutes and never
+// infer zero consumption from a gap. The next poll can backfill late data.
+export function minuteUsage(readings,start,end){
+  const minute=60000, values=new Map(), rows=[];
+  for(const r of readings){
+    const t=Date.parse(r.readAt);
+    if(t<start||t+minute>end||!Number.isFinite(t))continue;
+    values.set(t,values.has(t)?null:num(r.consumptionDelta));
+  }
+  let through=Math.floor(end/minute)*minute;
+  while(through>start&&values.get(through-minute)==null)through-=minute;
+  for(let slot=start;slot<through;slot+=HALF){
+    let wh=0;
+    for(let t=slot;t<Math.min(slot+HALF,through);t+=minute){
+      const v=values.get(t);
+      if(v==null||v<0){wh=null;break;}
+      wh+=v;
+    }
+    rows.push({start:slot,kwh:wh===null?null:wh/1000});
+  }
+  return {rows,through};
 }

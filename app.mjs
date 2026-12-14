@@ -1,4 +1,4 @@
-import {Octopus,RateLimitError} from './api.mjs?v=6';
+import {Octopus,RateLimitError} from './api.mjs?v=7';
 import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary} from './model.mjs?v=5';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
@@ -8,7 +8,9 @@ const now=()=>demo?demoNow:Date.now();
 const message=s=>{$('status').textContent=s;};
 function option(select,value,text){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}
 const storageName='octopus-power-down-progress:connection';
-const pollMs=120000;
+function interval(t){
+  return selected&&selected.start<=t&&t<selected.end?60000:120000;
+}
 const cooldownKey=storageName+':telemetry-retry';
 let retryAt=0,limitedCount=0,lastPoll=0,lastDevice=null,lastSessionCheck=0,baselineFetched=0;
 function cooldown(){
@@ -159,7 +161,7 @@ function render(){
   const last=live&&live.last,readingFresh=fresh&&last&&t-Date.parse(last.readAt)<180000;
   metric('watts',readingFresh?num(last.demand):null,'W');
   $('reading-time').textContent=readingFresh?`Reading ${time(Date.parse(last.readAt))}`:'No recent Home Mini reading';
-  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every 2 min${fresh?'':' · Data stale'}`:'Waiting for telemetry';
+  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every ${interval(t)===60000?'minute':'2 min'}${fresh?'':' · Data stale'}`:'Waiting for telemetry';
   if(!demo&&retryAt>t)$('data-state').textContent='Home Mini rate limit · Retry at '+time(retryAt)+(fresh?'':' · No fresh data');
   $('breakdown').replaceChildren();
   $('dashboard').classList.toggle('idle',!selected);
@@ -173,8 +175,12 @@ function render(){
   const state=t<selected.start?'Upcoming':t<selected.end?'In progress':'Ended';
   $('event-state').textContent=state;$('event-time').textContent=`${date(selected.start)} · ${time(selected.start)}–${time(selected.end)}`;
   $('countdown').textContent=state==='Ended'?'':`${Math.ceil(((state==='Upcoming'?selected.start:selected.end)-t)/60000)} min ${state==='Upcoming'?'to start':'left'}`;
-  const result=progress(selected,slots,live?live.rows:[],t);
-  const canUse=t<=selected.start||fresh;
+  const through=live?.through??t;
+  const result=progress(selected,slots,live?live.rows:[],through);
+  const canUse=t<=selected.start||(fresh&&through>selected.start&&t-through<180000);
+  if(live?.through!=null&&t>selected.start&&retryAt<=t){
+    $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
+  }
   metric('budget',slots.length&&canUse?result.budget:null,'W');metric('used',slots.length&&canUse?result.used:null,'kWh',3);metric('total',result.total,'kWh',3);
   $('comparison').textContent=result.used!==null&&result.expected!==null&&canUse&&slots.length?`${Math.abs(result.expected-result.used).toFixed(3)} kWh ${result.used<=result.expected?'below':'above'} baseline so far`:'Incomplete data. Comparison unavailable.';
   for(const s of slots){const tr=document.createElement('tr');const rows=live?live.rows.filter(r=>r.start===s.start):[];const used=rows.length===1?rows[0].kwh:null;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
@@ -206,13 +212,13 @@ async function refresh(force=false){
       const active=selected&&selected.start<=t&&t<selected.end;
       // An idle demand reading cannot provide the first event bucket.
       const needsStart=active&&lastPoll<selected.start;
-      if(t>=retryAt && (lastDevice!==m.device||t-lastPoll>=pollMs||needsStart)){
+      if(t>=retryAt && (lastDevice!==m.device||t-lastPoll>=interval(t)||needsStart)){
         lastPoll=t;lastDevice=m.device;
         try{
           const data=await c.telemetry(m,active?selected.start:null,t);
           if(g!==generation)return;
           live=data;limitedCount=0;retryAt=0;
-          if(!data.last)errors.push('No recent telemetry. Check your Home Mini is online.');
+          if(!data.last&&!active)errors.push('No recent telemetry. Check your Home Mini is online.');
         }catch(e){
           if(g!==generation)return;
           if(e instanceof RateLimitError)pauseTelemetry(e);
@@ -226,10 +232,11 @@ async function refresh(force=false){
   }finally{
     if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);
       const t=Date.now();
+      const pollMs=interval(t);
       const nextPoll=Math.max(retryAt,lastPoll+pollMs);
       const nextStart=selected&&selected.start>t?selected.start:Infinity;
       const normalDelay=Math.min(nextPoll>t?nextPoll-t:pollMs,Math.max(1000,lastSessionCheck+900000-t));
-      const delay=failures?Math.min(1800000,pollMs*2**failures):normalDelay;
+      const delay=failures&&(!live||live.fetchedAt<lastPoll)?Math.min(1800000,pollMs*2**failures):normalDelay;
       if(!document.hidden)timer=setTimeout(refresh,Math.max(1000,Math.min(delay,nextStart-t)));}
   }
 }
@@ -297,7 +304,7 @@ $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('even
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.
 setInterval(()=>{
   if($('dashboard').hidden)return;
-  if(!demo)$('refresh').disabled=busy||(now()-lastSessionCheck<60000 && (now()-lastPoll<pollMs||retryAt>now()));
+  if(!demo)$('refresh').disabled=busy||(now()-lastSessionCheck<60000 && (now()-lastPoll<interval(now())||retryAt>now()));
   if(!busy&&!document.hidden&&selected&&selected.end<=now()){
     populateEvents();refresh(true);
   }

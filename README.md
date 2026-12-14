@@ -31,13 +31,13 @@ The workflow runs calculation/API tests and publishes only the five app files. A
 
 - Exchanges a key for a short-lived Kraken token; discovers active import meters.
 - Reads joined `TURN_DOWN` sessions separately from available events and Power Up events. Joining happens at Octopus; this app does not change enrolments.
-- Queries Home Mini half-hour telemetry for event energy and recent one-minute telemetry for current demand.
+- Uses one Home Mini query per poll. During events, sums completed one-minute consumption deltas into half-hours and compares usage with the baseline at the same timestamp.
 - Converts `consumptionDelta` from Wh to kWh; keeps `demand` in W. Duplicate, null or missing buckets are unknown rather than zero.
 - Uses REST half-hour history, with pagination and origin/path checks, to calculate comparable-day baselines.
 - Shows remaining average watts, current watts, cumulative consumption against an estimated baseline, and a half-hour table.
-- Checks telemetry every two minutes while visible. Idle checks request only demand. Live checks also fetch event buckets. An event start or meter change can trigger an earlier reading. Refresh respects telemetry timing and checks bookings at most once a minute. Automatic session checks run every 15 minutes. Historical baseline data is reused for 30 minutes per selected event and meter.
+- Checks telemetry every minute during events and every two minutes otherwise while visible. Idle checks request only demand. An event start or meter change can trigger an earlier reading. Refresh respects telemetry timing and checks bookings at most once a minute. Automatic session checks run every 15 minutes. Historical baseline data is reused for 30 minutes per selected event and meter.
 
-On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limits) reported 125/h per user for smartMeterTelemetry. Counting each alias separately gives 30 field calls/hour idle and 60/hour active per visible tab, excluding startup and changes. Other clients can share this allowance. On HTTP 429 or GraphQL KT-CT-1199 the app pauses telemetry for 5, 10, 20, 40 then 60 minutes, respecting longer Retry-After values when exposed. A retry timestamp is shared across tabs via localStorage, even if the key is not saved. Separate visible windows otherwise poll independently. See [Kraken rate limits](https://developer.oegb-kraken.energy/guides/graphql/api-basics/).
+On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limits) reported 125/h per user for smartMeterTelemetry. One field per poll gives 30 field calls/hour idle and 60/hour active per visible tab, excluding startup and changes. Other clients can share this allowance. On HTTP 429 or GraphQL KT-CT-1199 the app pauses telemetry for 5, 10, 20, 40 then 60 minutes, respecting longer Retry-After values when exposed. A retry timestamp is shared across tabs via localStorage, even if the key is not saved. Separate visible windows otherwise poll independently. See [Kraken rate limits](https://developer.oegb-kraken.energy/guides/graphql/api-basics/).
 
 ## Sessions and results
 
