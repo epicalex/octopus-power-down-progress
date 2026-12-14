@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=10"><script type="module" src="app.mjs?v=10"></script></head>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=11"><script type="module" src="app.mjs?v=10"></script></head>
 <body><main><header><a class="brand" href="./" aria-label="Power Down home"><span class="mark">ϟ</span> POWER DOWN</a><span class="tag">Independent tracker</span></header>
 <section id="setup"><div class="intro"><p class="eyebrow">OCTOPUS ENERGY · HOME MINI</p><h1>Use less.<br>See your progress.</h1><p>Track your Power Down event in one place.</p></div><div class="setup-grid"><form id="connect" class="card"><h2>Connect your meter</h2><p>Requires an Octopus Home Mini.</p><div id="key-entry"><label for="key">Octopus API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste API key">
 <label class="remember"><input type="checkbox" id="remember" checked>Remember on this device</label>
@@ -12,12 +12,16 @@
 <div><p class="small" id="success-title">Session success</p>
 <svg id="success-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"></svg>
 <div id="success-key" hidden>
-<div class="SUCCESS">Full<strong id="share-SUCCESS"></strong></div>
-<div class="PARTIAL_SUCCESS">Partial<span id="partial-help">
-<button type="button" id="partial-toggle" aria-label="What does partial success mean?" aria-expanded="false" aria-controls="partial-tip">?</button>
+<div class="SUCCESS"><span class="key-label">Full</span><strong id="share-SUCCESS"></strong></div>
+<div class="PARTIAL_SUCCESS"><span class="key-label">Partial<span id="partial-help">
+<button type="button" id="partial-toggle" aria-label="What does partial success mean?" aria-expanded="false" aria-controls="partial-tip"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor">
+<circle cx="9" cy="9" r="8.4" stroke-width="1.2"/>
+<path d="M6.6 6.7C6.8 3.8 11.5 3.8 11.5 6.7C11.5 8.6 9 8.5 9 10.2" stroke-width="1.6" stroke-linecap="round"/>
+<circle cx="9" cy="13" r="1" fill="currentColor" stroke="none"/>
+</svg></button>
 <span id="partial-tip" hidden>Octopus scores each half-hour separately. You can earn Octopoints for half-hours when you used less than usual, even if you didn’t save overall. <a href="https://octopus.energy/blog/saving-sessions-faqs/" target="_blank" rel="noopener noreferrer">Octopus FAQ</a></span>
-</span><strong id="share-PARTIAL_SUCCESS"></strong></div>
-<div class="FAIL">Unsuccessful<strong id="share-FAIL"></strong></div>
+</span></span><strong id="share-PARTIAL_SUCCESS"></strong></div>
+<div class="FAIL"><span class="key-label">Unsuccessful</span><strong id="share-FAIL"></strong></div>
 </div></div>
 </div><p class="small">UK time · Tap Refresh for new results</p><div class="table-wrap"><table id="history" aria-label="Past Power Downs">
 <thead><tr>
