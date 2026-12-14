@@ -6,7 +6,7 @@
 #idle{background:linear-gradient(115deg,#193839,#19253b);border-color:#38776b}
 #idle h2{font-size:clamp(24px,4vw,32px)}
 #idle a{display:inline-block;padding:10px 0}
-#dashboard.idle .event-banner,#dashboard.idle .metrics,#dashboard.idle .chart-card,#dashboard.idle details,#dashboard.idle .actions a{display:none}
+#dashboard.idle .event-banner,#dashboard.idle .metrics,#dashboard.idle .chart-card,#dashboard.idle details.card,#dashboard.idle .actions a{display:none}
 #dashboard.upcoming .chart-card,#dashboard.upcoming .used-card{display:none}
 #dashboard.upcoming .metrics{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 #dashboard .dashboard-head button{flex-shrink:0;max-width:42%}
@@ -51,3 +51,14 @@
 #partial-toggle:is(:hover,[aria-expanded=true]){color:var(--tone)}
 #partial-tip{position:absolute;z-index:1;bottom:calc(100% - 2px);left:50%;transform:translateX(-50%);width:min(100%,310px);padding:12px 15px;background:var(--bg);border:1px solid #515c7c;border-radius:12px;box-shadow:0 6px 20px #0005;color:var(--text);font-size:14px}
 #partial-tip a{white-space:nowrap}
+#patterns{border-block:1px solid var(--border);padding:12px 0;margin-bottom:18px}
+#patterns summary{min-height:0;padding:5px 0;font-size:15px}
+.pattern-tabs{display:flex;gap:4px;padding:4px;background:var(--bg);border-radius:12px;margin-top:12px}
+.pattern-tabs button{margin:0;font-size:14px;min-height:40px;padding:6px;background:none;color:var(--muted)}
+.pattern-tabs [aria-pressed=true]{background:var(--border);color:var(--text)}
+#pattern-table{font-variant-numeric:tabular-nums;font-size:clamp(12px,3.4vw,14px)}
+#pattern-table :is(th,td){text-align:right;padding:10px 2px;color:var(--tone,var(--text))}
+#pattern-table th:first-child{text-align:left}
+#patterns p{font-size:13px}
+#pattern-table tfoot{border-top:2px solid var(--muted);font-weight:700}
+@media(max-width:360px){.chart-heading{display:block;margin-bottom:8px}.chart-heading h2{margin-bottom:0}}

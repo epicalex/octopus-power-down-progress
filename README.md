@@ -34,7 +34,7 @@ The workflow runs calculation/API tests and publishes only the five app files. A
 - Uses one Home Mini query per poll. During events, sums completed one-minute consumption deltas into half-hours and compares usage with the baseline at the same timestamp.
 - Converts `consumptionDelta` from Wh to kWh; keeps `demand` in W. Duplicate, null or missing buckets are unknown rather than zero.
 - Uses REST half-hour history, with pagination and origin/path checks, to calculate comparable-day baselines.
-- Shows remaining average watts, current watts, cumulative consumption against an estimated baseline, and a half-hour table.
+- Shows remaining average watts, current watts, minute-by-minute usage against each half-hour’s estimated baseline, and a half-hour table.
 - Checks telemetry once a minute only during a joined event while the page is visible. An event start or meter change can trigger an earlier reading. Refresh respects telemetry timing and checks bookings at most once a minute. Automatic booking checks run every 15 minutes. Octopus returns all joined dates, but result fields are fetched only on connection and manual Refresh. Past results stay in memory between checks. Historical baseline data is reused for 30 minutes per selected event and meter.
 
 On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limits) reported 125/h per user for smartMeterTelemetry. One field per poll gives zero calls/hour idle and 60/hour active per visible tab, excluding startup and changes. Other clients can share this allowance. On HTTP 429 or GraphQL KT-CT-1199 the app pauses telemetry for 5, 10, 20, 40 then 60 minutes, respecting longer Retry-After values when exposed. A retry timestamp is shared across tabs via localStorage, even if the key is not saved. Separate visible windows otherwise poll independently. See [Kraken rate limits](https://developer.oegb-kraken.energy/guides/graphql/api-basics/).
@@ -47,7 +47,9 @@ A single meter is selected silently. With no live or booked session, the dashboa
 
 For weekday events: use the previous 10 eligible weekdays, excluding bank holidays and all event days returned by Octopus. For weekend or bank-holiday events: use the previous four eligible weekend days. Match half-hour slots in **Europe/London**, not the computer's timezone. Holiday region is chosen at setup; data comes from GOV.UK. Each slot averages the same selected dates; missing or duplicate data makes that slot unavailable. Missing data is never silently replaced by older dates or zero.
 
-Cumulative baseline sums the slot averages, interpolating the active slot by elapsed time. Remaining budget is `max(0, (total baseline kWh − used kWh) × 1000 / remaining hours)`. Before the event this is the average baseline power; after the end there is no remaining budget. This whole-event budget is guidance, not a promise that every half-hour meets a reward condition.
+Each half-hour starts at zero. The chart shows cumulative minute readings within each period and interpolates its baseline to the same time. The average power budget is `max(0, (slot baseline kWh − slot usage kWh) × 1000 / remaining slot hours)`. Before the event it shows the first slot’s budget. The event baseline sums all slots for reference. [Octopus explains half-hour scoring](https://octopus.energy/blog/saving-sessions-faqs/).
+
+Success by day and hour uses all confirmed results loaded for the account. Each session counts once, grouped by its UK start day or start hour. Compare each row with the overall rates and check the sample size. Results describe past sessions and cannot identify which half-hour earned points.
 
 Baselines are estimates, **not official Octopus settlement**. The API may not return a complete historical event list, so some event days may remain in comparisons. The app does not apply undocumented settlement adjustments, estimate Octopoints, aggregate multiple import meters, or account for export rewards. Select the import meter enrolled in Saving Sessions; the app does not verify its campaign MPAN. Non-half-hour events are rejected explicitly. Ambiguous duplicate local times around autumn DST are withheld. Source history spans 91 days.
 
@@ -55,7 +57,7 @@ Baselines are estimates, **not official Octopus settlement**. The API may not re
 
 A smart import `deviceId` is necessary but does not prove a Home Mini is installed. Missing device IDs produce an unsupported-device message. Empty, denied or absent telemetry produces an explicit unavailable/offline message. `BC_DEVICE_NOT_YET_LIVE`, when exposed as an API error code, has a specific message. Without authenticated account data, absent hardware cannot reliably be distinguished from an offline unit, permissions or API changes.
 
-Current power is hidden if the last one-minute reading is over three minutes old. Usage and budget are hidden if the last successful telemetry fetch is over 150 seconds old. Historical chart points remain visible with a stale label. A successful request does not guarantee every half-hour bucket is final: current consumption is provisional and may lag. Incomplete telemetry prevents a cumulative comparison; reconnecting can backfill the session from the API.
+Current power is hidden if the last one-minute reading is over three minutes old. Usage and budget are hidden if the last successful telemetry fetch is over 150 seconds old. Historical chart points remain visible with a stale label. A successful request does not guarantee every half-hour bucket is final: current consumption is provisional and may lag. Missing minutes affect only their own half-hour. Later polls can fill gaps.
 
 ## Security
 

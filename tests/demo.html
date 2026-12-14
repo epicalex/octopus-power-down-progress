@@ -21,6 +21,25 @@ document.querySelector('iframe').onload = function () {
       result.textContent = 'Demo summary failed';
       return;
     }
+    const traces = get('chart').querySelectorAll('polyline');
+    if (traces.length !== 2 || traces[1].points[0].y !== traces[0].points[0].y ||
+        !get('chart').textContent.includes('17:30') || !get('used').textContent.includes('0.118')) {
+      result.textContent = 'Half-hour chart failed';
+      return;
+    }
+    get('patterns').open = true;
+    get('by-hour').click();
+    if (get('pattern-rows').rows.length !== 2 || get('pattern-total').rows[0].cells[2].textContent !== '50%') {
+      result.textContent = 'Hour breakdown failed';
+      return;
+    }
+    get('by-day').click();
+    get('dashboard').classList.add('idle');
+    if (!get('patterns').offsetWidth || get('pattern-rows').rows.length !== 4) {
+      result.textContent = 'Idle weekday breakdown failed';
+      return;
+    }
+    get('dashboard').classList.remove('idle');
     get('partial-toggle').click();
     if (get('partial-tip').hidden) {
       result.textContent = 'Tooltip failed';

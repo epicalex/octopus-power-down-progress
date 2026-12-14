@@ -1,4 +1,4 @@
-import {historyRows,sessionSummary,updateBookings} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings,outcomeGroups} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -11,10 +11,27 @@ test('weekday baseline uses ten comparable days',()=>assert.equal(days.length,10
 test('event days and bank holidays excluded',()=>{const dates=eligibleDays(start,[{start:Date.parse('2026-12-10T12:00Z'),end:Date.parse('2026-12-10T13:00Z')}],new Set(['2026-12-09']));assert(!dates.includes('2026-12-10'));assert(!dates.includes('2026-12-09'));assert.equal(dates.length,10);});
 test('weekend and bank holiday events use four weekend days',()=>{assert.equal(eligibleDays(Date.parse('2026-12-12T17:00Z'),[],new Set()).length,4);const d=eligibleDays(start,[],new Set(['2026-12-11']));assert.equal(d.length,4);assert(d.every(x=>[0,6].includes(new Date(x+'T12:00Z').getUTCDay())));});
 const slots=baseline(event,history,[],new Set());
-test('per-slot baseline and cumulative budget',()=>{assert(Math.abs(slots[0].kwh-.6)<1e-9);const p=progress(event,slots,[{start,kwh:.1}],start+HALF/2);assert(Math.abs(p.total-1)<1e-9);assert(Math.abs(p.expected-.3)<1e-9);assert.equal(p.used,.1);assert(Math.abs(p.budget-1200)<1e-9);});
+test('per-slot baseline and budget',()=>{assert(Math.abs(slots[0].kwh-.6)<1e-9);const p=progress(event,slots,[{start,kwh:.1}],start+HALF/2);assert(Math.abs(p.total-1)<1e-9);assert(Math.abs(p.expected-.3)<1e-9);assert.equal(p.used,.1);assert(Math.abs(p.budget-2000)<1e-9);});
 test('missing historical readings do not become zero',()=>{const s=baseline(event,history.slice(1),[],new Set());assert.equal(s[0].kwh,null);assert.equal(progress(event,s,[],start).total,null);});
 test('zero consumption is valid',()=>{const h=history.map(r=>({...r,kwh:0}));assert.equal(baseline(event,h,[],new Set())[0].kwh,0);});
-test('missing telemetry breaks cumulative comparison',()=>{const p=progress(event,slots,[{start:start+HALF,kwh:.1}],start+HALF+10000);assert.equal(p.used,null);assert.equal(p.budget,null);assert.equal(p.points[1].used,null);});
+test('earlier savings, overruns and missing data never change the next budget',()=>{
+  for(const first of [null,0,.9]){
+    const p=progress(event,slots,[{start,kwh:first},{start:start+HALF,kwh:.1}],start+1.5*HALF);
+    assert.equal(p.used,.1);
+    assert(Math.abs(p.expected-.2)<1e-9);
+    assert(Math.abs(p.budget-1200)<1e-9);
+    assert.equal(p.periods[0].used,first);
+  }
+});
+test('boundary resets usage and late readings cannot carry over',()=>{
+  const rows=[{start,kwh:.55}], boundary=start+HALF;
+  const p=progress(event,slots,rows,boundary);
+  assert.equal(p.used,0);
+  assert(Math.abs(p.budget-800)<1e-9);
+  const late=progress(event,slots,rows,boundary+60000,boundary-60000);
+  assert.equal(late.used,null);
+  assert.equal(late.budget,null);
+});
 test('null telemetry is unknown',()=>assert.equal(progress(event,slots,[{start,kwh:null}],start+1000).used,null));
 test('ended event has no remaining power budget',()=>assert.equal(progress(event,slots,[{start,kwh:.1},{start:start+HALF,kwh:.2}],event.end).budget,null));
 test('over budget clamps remaining watts at zero',()=>assert.equal(progress(event,slots,[{start,kwh:2}],start+1000).budget,0));
@@ -61,6 +78,8 @@ test('minute usage handles slot boundaries, partial minutes, late data and gaps'
   const end=start+31.5*60000;
   const usage=minuteUsage(reads,start,end);
   assert.deepEqual(usage.rows.map(r=>r.kwh),[.15,.005]);
+  assert.equal(usage.rows[0].trace.length,31);
+  assert.deepEqual(usage.rows[1].trace,[0,.005]);
   assert.equal(usage.through,start+31*60000);
   assert.equal(minuteUsage(reads.slice(0,31),start,end).through,start+HALF);
   assert.equal(minuteUsage([...reads,reads[3]],start,end).rows[0].kwh,null);
@@ -131,5 +150,18 @@ test('summary uses unrounded energy and excludes pending and missing results fro
   assert.equal(sessionSummary(past.slice(4)).total,null);
   assert.equal(sessionSummary([past[3]]).total,0);
   assert.equal(sessionSummary([{resultsStatus:'SUCCESS',rewarded:.0004},{resultsStatus:'SUCCESS',rewarded:.0004}]).total.toFixed(3),'0.001');
+});
+test('UK start day and hour count settled sessions once across BST and GMT',()=>{
+  const past=[
+    {start:Date.parse('2026-07-05T23:30Z'),resultsStatus:'SUCCESS'},
+    {start:Date.parse('2026-12-07T00:00Z'),resultsStatus:'PARTIAL_SUCCESS'},
+    {start:Date.parse('2026-12-06T18:00Z'),resultsStatus:'FAIL'},
+    {start:Date.parse('2026-12-08T17:30Z'),resultsStatus:'CALCULATING'},
+    {start:Date.parse('2026-12-07T00:30Z'),resultsStatus:'MISSING_READINGS'}
+  ];
+  assert.deepEqual(outcomeGroups(past).map(g=>[g.label,g.classified]),[['Mon',2],['Sun',1]]);
+  const hours=outcomeGroups(past,true);
+  assert.deepEqual(hours.map(g=>g.label),['00:00','18:00']);
+  assert.deepEqual(hours[0].counts,{SUCCESS:1,PARTIAL_SUCCESS:1,FAIL:0});
 });
 console.log(`${tests} checks passed`);

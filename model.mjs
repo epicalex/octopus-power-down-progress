@@ -34,22 +34,25 @@ export function baseline(event, history, events, holidays) {
   }
   return slots;
 }
-export function progress(event, slots, telemetry, now) {
-  const until=Math.max(event.start,Math.min(event.end,now));
+// Select the period by wall clock, even if the latest reading is still in the previous one.
+export function progress(event, slots, telemetry, now, through=now) {
   const total=slots.length && slots.every(x=>x.kwh!==null)?slots.reduce((s,x)=>s+x.kwh,0):null;
-  let used=0, expected=0, valid=true, expectedValid=true;
-  const points=[{time:event.start,used:0,baseline:0}];
-  for(const slot of slots) {
-    if(slot.start>=until) break;
+  const periods=slots.map(slot=>{
     const rows=telemetry.filter(x=>x.start===slot.start);
     const kwh=rows.length===1?num(rows[0].kwh):null;
-    if(kwh===null || kwh<0) valid=false; else used+=kwh;
-    if(slot.kwh===null) expectedValid=false; else expected+=slot.kwh*(Math.min(slot.end,until)-slot.start)/HALF;
-    points.push({time:Math.min(slot.end,until),used:valid?used:null,baseline:expectedValid?expected:null});
-  }
-  const remaining=(event.end-Math.max(now,event.start))/3600000;
-  return {total,used:valid?used:null,expected:expectedValid?expected:null,points,
-    budget:valid&&total!==null&&remaining>0?Math.max(0,(total-used)*1000/remaining):null};
+    const until=Math.min(through,now,slot.end);
+    const used=until>slot.start && kwh!==null && kwh>=0?kwh:null;
+    return {...slot,used,trace:used===null?[]:rows[0].trace??[0,used],until};
+  });
+  const at=Math.max(event.start,now);
+  const current=periods.find(s=>s.start<=at && at<s.end);
+  if(!current)return {periods,total,current:null,used:null,expected:null,budget:null};
+  const elapsed=Math.max(0,current.until-current.start);
+  const used=at===current.start?0:current.used;
+  const expected=current.kwh===null?null:current.kwh*elapsed/HALF;
+  const hours=(HALF-elapsed)/3600000;
+  const budget=used===null||current.kwh===null?null:Math.max(0,(current.kwh-used)*1000/hours);
+  return {periods,total,current,used,expected,budget};
 }
 export function normalizeEvents(data) {
   const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
@@ -102,4 +105,20 @@ export function updateBookings(previous,bookings,now){
     }
   }
   return [...past.values(),...upcoming].sort((a,b)=>a.start-b.start);
+}
+
+// Only session-level results are available. Group by local start, once per session.
+export function outcomeGroups(events, byHour=false) {
+  const groups=new Map();
+  const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  for(const e of events){
+    const {day,time}=localParts(e.start);
+    const key=byHour?Number(time.slice(0,2)):(new Date(day).getUTCDay()+6)%7;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(e);
+  }
+  return [...groups].sort(([a],[b])=>a-b).map(([key,rows])=>({
+    label:byHour?String(key).padStart(2,'0')+':00':weekdays[key],
+    ...sessionSummary(rows)
+  })).filter(group=>group.classified);
 }

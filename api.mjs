@@ -129,12 +129,14 @@ export function minuteUsage(readings,start,end){
   while(through>start&&values.get(through-minute)==null)through-=minute;
   for(let slot=start;slot<through;slot+=HALF){
     let wh=0;
+    const trace=[0];
     for(let t=slot;t<Math.min(slot+HALF,through);t+=minute){
       const v=values.get(t);
       if(v==null||v<0){wh=null;break;}
       wh+=v;
+      trace.push(wh/1000);
     }
-    rows.push({start:slot,kwh:wh===null?null:wh/1000});
+    rows.push({start:slot,kwh:wh===null?null:wh/1000,trace:wh===null?[]:trace});
   }
   return {rows,through};
 }

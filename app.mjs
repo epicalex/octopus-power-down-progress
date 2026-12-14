@@ -1,5 +1,5 @@
-import {Octopus,RateLimitError} from './api.mjs?v=9';
-import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary,updateBookings} from './model.mjs?v=9';
+import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
+import {HALF,baseline,progress,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups} from './model.mjs?v=14';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -37,6 +37,7 @@ function disconnect(){
 }
 const connectLabel=$('connect-button').textContent;
 function reset(){
+  byHour=false;
   sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
   expanded=false;sessionsFailed=false;enrolled=false;
   $('results').replaceChildren();$('past').hidden=true;$('storage-note').textContent='';
@@ -47,6 +48,9 @@ function reset(){
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent=connectLabel;
   closeHelp();
+  $('patterns').open=false;
+  $('pattern-rows').replaceChildren();
+  $('pattern-total').replaceChildren();
   $('success-key').hidden=true;
   ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','used','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
@@ -75,11 +79,45 @@ document.addEventListener('keydown',e=>{
     closeHelp();
   }
 });
+let byHour=false;
+function renderPatterns(){
+  const past=events.filter(e=>e.end<=now());
+  const groups=outcomeGroups(past,byHour);
+  const overall={label:'All',...sessionSummary(past)};
+  $('by-hour').setAttribute('aria-pressed',String(byHour));
+  $('by-day').setAttribute('aria-pressed',String(!byHour));
+  $('pattern-group').textContent=byHour?'Hour':'Day';
+  $('pattern-note').textContent=byHour?'UK start time · 17:00 includes starts from 17:00 to 17:59.':'Grouped by start day in UK time.';
+  const body=$('pattern-rows');
+  body.replaceChildren();
+  const percent=new Intl.NumberFormat('en-GB',{style:'percent',maximumFractionDigits:1});
+  const footer=$('pattern-total');
+  footer.replaceChildren();
+  for(const group of [...groups,overall]){
+    const {label,classified,counts}=group;
+    const row=(group===overall?footer:body).insertRow();
+    const heading=document.createElement('th');
+    heading.scope='row';
+    heading.textContent=label;
+    row.append(heading);
+    row.insertCell().textContent=classified;
+    for(const state of ['SUCCESS','PARTIAL_SUCCESS','FAIL']){
+      const cell=row.insertCell();
+      cell.className=state;
+      cell.textContent=percent.format(counts[state]/classified);
+    }
+  }
+}
+$('patterns').ontoggle=()=>{if($('patterns').open)renderPatterns()};
+$('by-day').onclick=()=>{byHour=false;renderPatterns()};
+$('by-hour').onclick=()=>{byHour=true;renderPatterns()};
 function renderSummary(past){
   const {counts,classified,total}=sessionSummary(past);
   $('saved-total').textContent=total===null?'—':total.toFixed(3)+' kWh';
   const bar=$('success-bar'),legend=$('success-key');
   bar.replaceChildren();legend.hidden=!classified;
+  $('patterns').hidden=!classified;
+  if($('patterns').open)renderPatterns();
   bar.toggleAttribute('hidden',!classified);
   $('success-title').textContent=classified?'Session success':'No confirmed outcomes yet';
   if(!classified)return;
@@ -159,18 +197,30 @@ function drawChart(result){
   const svg=$('chart');svg.replaceChildren();const width=Math.max(280,svg.clientWidth);svg.setAttribute('viewBox',`0 0 ${width} 260`);const right=width-12;
   const add=(name,attrs,text)=>{const el=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);if(text!==undefined)el.textContent=text;svg.append(el);return el;};
   if(!selected||!slots.length){add('text',{x:width/2,y:130,'text-anchor':'middle'},'No event data yet');return;}
-  const future=[{time:selected.start,baseline:0}];let total=0,valid=true;
-  slots.forEach(s=>{if(s.kwh===null)valid=false;else total+=s.kwh;future.push({time:s.end,baseline:valid?total:null});});
-  const max=Math.max(.1,...future.map(p=>p.baseline||0),...result.points.map(p=>p.used||0))*1.15;
-  const x=t=>52+((t-selected.start)/(selected.end-selected.start))*(right-52),y=v=>212-v/max*185;
-  for(let i=0;i<=4;i++){const value=max*i/4;add('line',{x1:52,x2:right,y1:y(value),y2:y(value),stroke:'#343d5c'});add('text',{x:42,y:y(value)+4,'text-anchor':'end'},value.toFixed(2));}
-  const line=(points,key,color,dash)=>{
-    let segment=[];const flush=()=>{if(segment.length>1)add('polyline',{points:segment.join(' '),fill:'none',stroke:color,'stroke-width':3,...(dash?{'stroke-dasharray':'7 6'}:{})});segment=[];};
-    for(const p of points){if(p[key]===null){flush();continue;}segment.push(`${x(p.time)},${y(p[key])}`);}flush();
-  };
-  line(future,'baseline','#ff87b5',true);line(result.points,'used','#96f7d1',false);
-  add('text',{x:52,y:244},time(selected.start));add('text',{x:right,y:244,'text-anchor':'end'},time(selected.end));
-  const last=result.points[result.points.length-1];if(last&&last.used!==null)add('circle',{cx:x(last.time),cy:y(last.used),r:5,fill:'#96f7d1'});
+  const {periods,current}=result;
+  const max=Math.ceil(Math.max(.1,...periods.flatMap(p=>[p.kwh??0,p.used??0]))*1.05*25)/25;
+  const left=44,step=(right-left)/periods.length,y=v=>212-v/max*185;
+  const tickEvery=Math.ceil(60/step);
+  for(let i=0;i<=4;i++){
+    const value=max*i/4;
+    add('line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'#343d5c'});
+    add('text',{x:left-8,y:y(value)+4,'text-anchor':'end'},value.toFixed(2));
+  }
+  periods.forEach((p,i)=>{
+    const x=left+i*step;
+    if(p===current)add('rect',{x,y:27,width:step,height:185,fill:'#96f7d1',opacity:.055});
+    if(i)add('line',{x1:x,x2:x,y1:20,y2:219,stroke:'#8190b3','stroke-width':1.5});
+    if(!i || (i%tickEvery===0 && right-x>=60)){
+      add('text',{x,y:244,'text-anchor':i?'middle':'start'},time(p.start));
+    }
+    if(p.kwh!==null)add('line',{x1:x,x2:x+step,y1:y(0),y2:y(p.kwh),stroke:'#ff87b5','stroke-width':3,'stroke-dasharray':'7 6'});
+    if(p.used===null)return;
+    const end=x+step*(p.until-p.start)/HALF;
+    const points=p.trace.map((v,j)=>`${x+(end-x)*j/(p.trace.length-1)},${y(v)}`);
+    add('polyline',{points:points.join(' '),fill:'none',stroke:'#96f7d1','stroke-width':3,'stroke-linejoin':'round'});
+    add('circle',{cx:end,cy:y(p.used),r:p===current?5:3,fill:'#96f7d1'});
+  });
+  add('text',{x:right,y:244,'text-anchor':'end'},time(selected.end));
 }
 function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.append(value===null?'—':Number(value).toFixed(digits)+' ');if(value!==null){const small=document.createElement('small');small.textContent=unit;el.append(small);}}
 function render(){
@@ -197,14 +247,16 @@ function render(){
   $('event-state').textContent=state;$('event-time').textContent=`${date(selected.start)} · ${time(selected.start)}–${time(selected.end)}`;
   $('countdown').textContent=state==='Ended'?'':`${Math.ceil(((state==='Upcoming'?selected.start:selected.end)-t)/60000)} min ${state==='Upcoming'?'to start':'left'}`;
   const through=live?.through??t;
-  const result=progress(selected,slots,live?live.rows:[],through);
-  const canUse=t<=selected.start||(fresh&&through>selected.start&&t-through<180000);
+  const result=progress(selected,slots,live?live.rows:[],t,through);
+  const period=result.current;
+  const canUse=period&&(t<=period.start||(fresh&&through>period.start&&t-through<180000&&result.used!==null));
+  $('budget-period').textContent=period?'Average watts · '+time(period.start)+'–'+time(period.end):'—';
   if(live?.through!=null&&t>selected.start&&retryAt<=t){
     $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
   }
   metric('budget',slots.length&&canUse?result.budget:null,'W');metric('used',slots.length&&canUse?result.used:null,'kWh',3);metric('total',result.total,'kWh',3);
   $('comparison').textContent=result.used!==null&&result.expected!==null&&canUse&&slots.length?`${Math.abs(result.expected-result.used).toFixed(3)} kWh ${result.used<=result.expected?'below':'above'} baseline so far`:'Incomplete data. Comparison unavailable.';
-  for(const s of slots){const tr=document.createElement('tr');const rows=live?live.rows.filter(r=>r.start===s.start):[];const used=rows.length===1?rows[0].kwh:null;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
+  for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=slots.some(s=>s.kwh===null)?'Baseline incomplete. Missing periods are not estimated.':`Estimated baseline · ${slots.length?slots[0].samples.length:0} comparable days${fresh?'':' · Usage may be stale'}`;
   drawChart(result);
 }
@@ -346,14 +398,18 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',reset);
 $('demo').addEventListener('click',()=>{
-  reset();demo=true;demoNow=Date.parse('2026-12-11T17:23:00Z');
+  reset();demo=true;demoNow=Date.parse('2026-12-11T17:43:00Z');
   selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};events=['FAIL','SUCCESS','PARTIAL_SUCCESS','SUCCESS'].map((resultsStatus,i)=>({
-    id:'past'+i,start:selected.start-(4-i)*86400000,end:selected.end-(4-i)*86400000,
+    id:'past'+i,start:selected.start-(4-i)*86400000+i*HALF,end:selected.end-(4-i)*86400000+i*HALF,
     resultsStatus,rewarded:[0,0.173913,0.1860465,0.3888889][i],points:[0,16,24,56][i]
   })).concat(selected);allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
   $('meter').replaceChildren();option($('meter'),0,'Sample meter');populateEvents();
   slots=[{start:selected.start,end:selected.start+HALF,kwh:.48,samples:Array.from({length:10},()=>({kwh:.48}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
-  live={rows:[{start:selected.start,kwh:.142}],last:{readAt:new Date(demoNow-30000).toISOString(),demand:370},fetchedAt:demoNow};showDashboard();render();
+  const readings=Array.from({length:43},(_,i)=>({
+    readAt:new Date(selected.start+i*60000).toISOString(),
+    consumptionDelta:i<8?6:i<17?21:i<30?8:i<35?14:6
+  }));
+  live={...minuteUsage(readings,selected.start,demoNow),last:{readAt:new Date(demoNow-30000).toISOString(),demand:370},fetchedAt:demoNow};showDashboard();render();
 });
 
 function restore(){
