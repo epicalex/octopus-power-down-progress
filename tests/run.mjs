@@ -1,5 +1,5 @@
 import {demoHistory} from '../demo.mjs';
-import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,budgetSlots,durationLabel} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -277,5 +277,29 @@ test('published half-hours fill missing minutes but duplicates and wrong lengths
   assert.equal(estimateResult(event,slots,partial,[last]).status,'SUCCESS');
   assert.equal(estimateResult(event,slots,partial,[last,last]).status,null);
   assert.equal(estimateResult(event,slots,partial,[{...last,end:event.end-60000}]).status,null);
+});
+test('countdown shows hours and remaining minutes',()=>{
+  assert.equal(durationLabel(222*60000),'3 hr 42 min');
+  assert.equal(durationLabel(60*60000),'1 hr');
+  assert.equal(durationLabel(59*60000),'59 min');
+  assert.equal(durationLabel(1000),'1 min');
+});
+test('excluded events extend the date search instead of reducing the sample count',()=>{
+  const excluded=days.slice(0,6).map(day=>{
+    const t=Date.parse(day+'T17:00Z');
+    return {start:t,end:t+HALF};
+  });
+  const picked=eligibleDays(start,excluded,new Set());
+  assert.equal(picked.length,10);
+  assert(picked.every(d=>!days.slice(0,6).includes(d)));
+});
+test('provisional budgets respect the four-reading minimum and leave recap inputs unchanged',()=>{
+  const sparse=baseline(event,history.slice(12),[],new Set());
+  const guided=budgetSlots(sparse);
+  assert(guided.every(p=>p.provisional&&p.available===4));
+  assert.equal(sparse[0].kwh,null);
+  assert.equal(progress(event,guided,[],start-1000).budget,1200);
+  assert.equal(budgetSlots(baseline(event,history.slice(14),[],new Set()))[0].kwh,null);
+  assert.equal(budgetSlots(slots)[0].provisional,false);
 });
 console.log(`${tests} checks passed`);

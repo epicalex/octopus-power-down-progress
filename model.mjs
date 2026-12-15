@@ -201,3 +201,20 @@ export function estimateResult(event,slots,data,history=[]){
   const complete=periods.every(p=>p.hit!==null);
   return {periods,hits,complete,status:!complete?null:hits===periods.length?'SUCCESS':hits?'PARTIAL_SUCCESS':'FAIL'};
 }
+
+export function durationLabel(ms){
+  const minutes=Math.max(0,Math.ceil(ms/60000));
+  const hours=Math.floor(minutes/60),remainder=minutes%60;
+  if(!hours)return minutes+' min';
+  return hours+' hr'+(remainder?' '+remainder+' min':'');
+}
+
+// Use incomplete history only for guidance. Keep the original slots for the recap.
+export function budgetSlots(slots){
+  return slots.map(slot=>{
+    const readings=slot.samples.filter(s=>Number.isFinite(s.kwh));
+    const provisional=slot.kwh===null&&readings.length>=4;
+    const kwh=provisional?readings.reduce((sum,s)=>sum+s.kwh,0)/readings.length:slot.kwh;
+    return {...slot,kwh,provisional,available:readings.length};
+  });
+}

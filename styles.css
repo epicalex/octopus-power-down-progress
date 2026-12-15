@@ -108,3 +108,19 @@
 #recap-note{margin:14px 0 0}
 #finish-demo{margin:12px 0 0}
 @media(max-width:600px){#recap{padding:18px 14px}}
+#plan{margin-bottom:18px}
+#plan h2{margin-bottom:4px}
+#plan-note{margin:0 0 16px}
+#plan-periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:10px}
+#plan-periods div{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;background:var(--bg);border-radius:12px;padding:14px;font-size:14px;font-variant-numeric:tabular-nums}
+#plan-periods strong{color:var(--mint);font-size:clamp(18px,4.6vw,24px);letter-spacing:-.03em}
+#plan-periods small{grid-column:1/-1;color:var(--muted);font-size:13px}
+#plan-periods .incomplete small,#sample-warning{color:#ffce7a;font-size:13px}
+#countdown{font-size:15px;font-weight:600;color:var(--mint)}
+@media(max-width:600px){
+  .event-banner{display:block;margin-bottom:16px}
+  .event-banner h2{margin:10px 0 3px;font-size:20px}
+  #plan{padding:16px}
+  #plan-periods div{padding:12px}
+  #plan-periods .incomplete strong{font-size:17px}
+}

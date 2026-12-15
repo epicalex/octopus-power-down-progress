@@ -121,6 +121,7 @@ document.querySelector('iframe').onload = async function () {
       const t=start-(1+Math.floor(i/2))*86400000+(i%2)*1800000;
       return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:.3};
       });
+      if(scenario==='upcoming')results.splice(8);
       if(scenario==='missing')results.shift();
       if(scenario==='missing'||scenario==='published'){
         results.push({interval_start:iso(start),interval_end:iso(start+1800000),consumption:.15},
@@ -176,6 +177,26 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(queries!==2||!get('recap-title').textContent.includes('1 of 2')){
     result.textContent='Historical recap recovery failed';
+    return;
+  }
+  get('disconnect').click();
+  scenario='upcoming';
+  clock=start-222*60000;
+  get('key').value='sample';
+  get('connect').requestSubmit();
+  await tick();
+  if(get('countdown').textContent!=='Starts in 3 hr 42 min'||get('plan').hidden||!get('live-panel').hidden||
+      get('plan-periods').children.length!==2||!get('plan').textContent.includes('600 W')||
+      !get('plan').textContent.includes('Provisional · 4 of 10 readings')||!get('missing-days').textContent){
+    result.textContent='Upcoming provisional budget failed';
+    return;
+  }
+  scenario='complete';
+  clock+=61000;
+  get('refresh').click();
+  await tick();
+  if(!get('plan').textContent.includes('10 of 10 readings')||get('missing-days').textContent||queries!==2){
+    result.textContent='Upcoming budget refresh failed';
     return;
   }
   result.textContent = 'PASS';
