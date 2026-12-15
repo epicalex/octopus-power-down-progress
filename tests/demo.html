@@ -78,6 +78,23 @@ document.querySelector('iframe').onload = async function () {
       result.textContent = 'End-of-session recap failed';
       return;
     }
+    const toggle=get('finish-demo');
+    if (!toggle.offsetWidth || toggle.textContent!=='Back to live demo') {
+      result.textContent='Missing return button';
+      return;
+    }
+    toggle.click();
+    if (!get('recap').hidden || get('current-power').hidden || !get('chart').querySelector('[data-forecast]') ||
+        !get('comparison').textContent.includes('1,571 W') || get('more').textContent!=='Show all (59)' ||
+        toggle.textContent!=='Preview session end') {
+      result.textContent='Live demo restore failed';
+      return;
+    }
+    toggle.click();
+    if (get('recap').hidden || get('more').textContent!=='Show all (60)') {
+      result.textContent='Repeated recap failed';
+      return;
+    }
     get('disconnect').click();
   }
   // Simulate opening the page five minutes after a session without live state.

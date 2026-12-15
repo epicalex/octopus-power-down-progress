@@ -422,7 +422,6 @@ function render(){
   if($('dashboard').hidden)return;
   const t=now(),fresh=live&&t-live.fetchedAt<150000;
   const active=isActive(t);
-  $('finish-demo').hidden=!demo||!active;
   if(active)$('recap').hidden=true;
   $('current-power').hidden=$('data-state').hidden=!active;
   if(!active)live=null;
@@ -629,7 +628,9 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',reset);
 $('finish-demo').onclick=()=>{
-  if(!demo||!selected)return;
+  if(!demo)return;
+  if(!selected)return showLiveDemo();
+  $('finish-demo').textContent='Back to live demo';
   demoNow=selected.end+5*60000;
   sessionTime=demoNow;enrolled=true;
   const rows=[live.rows[0],{start:selected.start+HALF,kwh:.52}];
@@ -639,7 +640,15 @@ $('finish-demo').onclick=()=>{
   render();
 };
 $('demo').addEventListener('click',()=>{
-  reset();demo=true;demoNow=Date.parse('2026-12-11T17:43:00Z');
+  reset();
+  demo=true;
+  $('finish-demo').hidden=false;
+  showLiveDemo();
+});
+function showLiveDemo(){
+  recap=null;
+  $('finish-demo').textContent='Preview session end';
+  demoNow=Date.parse('2026-12-11T17:43:00Z');
   selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};
   events=demoHistory().concat(selected);
   allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
@@ -649,8 +658,9 @@ $('demo').addEventListener('click',()=>{
     readAt:new Date(selected.start+i*60000).toISOString(),
     consumptionDelta:i<8?6:i<17?21:i<35?8:i<40?21:36
   }));
-  live={...minuteUsage(readings,selected.start,demoNow),last:{readAt:new Date(demoNow-30000).toISOString(),demand:2160},fetchedAt:demoNow};showDashboard();render();
-});
+  live={...minuteUsage(readings,selected.start,demoNow),last:{readAt:new Date(demoNow-30000).toISOString(),demand:2160},fetchedAt:demoNow};
+  showDashboard();
+}
 
 function restore(){
   if(client||demo)return;

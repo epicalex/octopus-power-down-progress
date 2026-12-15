@@ -106,5 +106,5 @@
 #recap-rows div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}
 #recap-rows strong{color:var(--tone,var(--muted))}
 #recap-note{margin:14px 0 0}
-#finish-demo{margin:0 0 18px}
+#finish-demo{margin:12px 0 0}
 @media(max-width:600px){#recap{padding:18px 14px}}
