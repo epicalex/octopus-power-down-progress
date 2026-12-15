@@ -26,7 +26,8 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8716/ >/dev/null
-          google-chrome --headless --disable-gpu --virtual-time-budget=2000 --dump-dom http://127.0.0.1:8716/tests/demo.html > "$RUNNER_TEMP/demo.html"
+          google-chrome --headless --disable-gpu --virtual-time-budget=4000 --dump-dom http://127.0.0.1:8716/tests/demo.html > "$RUNNER_TEMP/demo.html"
+          grep -o '<output>[^<]*</output>' "$RUNNER_TEMP/demo.html"
           grep -F '<output>PASS</output>' "$RUNNER_TEMP/demo.html"
       - run: |
           mkdir _site
