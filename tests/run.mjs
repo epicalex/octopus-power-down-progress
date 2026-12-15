@@ -174,6 +174,9 @@ test('joined outcomes preserve zero, pending and unavailable rewards',()=>{
     resultsStatus,rewardGivenInOctoPoints:[42,0,0,null,null][i],energyDeltaKwh:i===0?0.25:null
   }));
   const rows=historyRows(normalizeEvents({account:{joinedEvents}}).joined,'start',true);
+  assert.deepEqual(rows.map(e=>e.rewarded),[.25,null,0,null,null]);
+  assert.deepEqual(historyRows(rows,'rewarded',false).map(e=>e.rewarded),[0,.25,null,null,null]);
+  assert.equal(sessionSummary([rows[2]]).total,0);
   assert.deepEqual(rows.map(e=>[e.label,e.points]),[['Full',42],['Pending',null],['Unsuccessful',0],['Missing readings',null],['Unavailable',null]]);
 });
 test('sorts the complete history numerically with missing results last in either direction',()=>{

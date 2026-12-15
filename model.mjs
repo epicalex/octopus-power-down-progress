@@ -90,7 +90,7 @@ export function savingPrompt({used,expected,budget},watts){
 }
 
 export function normalizeEvents(data) {
-  const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
+  const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:e.resultsStatus==='FAIL'?0:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
   const valid=e=>Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start;
   return {all:(data.events||[]).map(map).filter(valid),joined:((data.account||{}).joinedEvents||[]).map(map).filter(valid).filter(e=>e.type==='TURN_DOWN').sort((a,b)=>a.start-b.start)};
 }
