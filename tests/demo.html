@@ -138,6 +138,10 @@ document.querySelector('iframe').onload = async function () {
       }
       return Response.json({results});
     }
+    if(query.includes('smartMeterTelemetry')&&scenario==='active'){
+      queries++;
+      return gql({recent:Array.from({length:5},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:4,demand:240}))});
+    }
     if(query.includes('smartMeterTelemetry')&&query.includes(iso(end))){
       queries++;
       return gql({recent:Array.from({length:scenario==='late'?59:60},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?5:15}))});
@@ -154,8 +158,18 @@ document.querySelector('iframe').onload = async function () {
   get('remember').checked=true;
   get('key').value='sample';
   get('connect').requestSubmit();
+  if(get('loading-panel').hidden||get('loading-banner').hidden||!get('idle').hidden||
+      get('dashboard').getAttribute('aria-busy')!=='true'){
+    result.textContent='Initial placeholders failed';
+    return;
+  }
   const tick=()=>new Promise(resolve=>setTimeout(resolve,50));
   await tick();
+  if(!get('loading-panel').hidden||!get('recap-note').textContent.includes('Octopus result pending')||
+      !get('recap-title').textContent.includes('Tracker estimate')||!get('results').textContent.includes('Pending')){
+    result.textContent='Result source labels failed';
+    return;
+  }
   if(queries!==1||get('recap').hidden||!get('recap-title').textContent.includes('1 of 2')){
     result.textContent='Return after session failed';
     return;
@@ -243,7 +257,7 @@ document.querySelector('iframe').onload = async function () {
   get('key').value='sample';
   get('connect').requestSubmit();
   await tick();
-  if(get('countdown').textContent!=='Starts in 3 hr 42 min'||get('plan').hidden||!get('live-panel').hidden||
+  if(get('countdown').textContent!=='Starts in 3 hr 42 min'||get('plan').hidden||get('live-panel').hidden||!get('graph').hidden||
       get('plan-periods').children.length!==2||!get('plan').textContent.includes('Unavailable')||
       get('plan').textContent.includes('Provisional')||get('missing-days')){
     result.textContent='Insufficient history handling failed';
@@ -255,6 +269,15 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(!get('plan').textContent.includes('600 W')||get('plan').textContent.includes('readings')||queries!==2){
     result.textContent='Upcoming budget refresh failed';
+    return;
+  }
+  const plot=get('chart');
+  if(get('graph').hidden||!get('decision').hidden||!get('used-key').hidden||!get('forecast-key').hidden||
+      plot.querySelectorAll('polyline').length!==1||plot.querySelectorAll('circle').length!==3||
+      plot.querySelector('[data-forecast],rect')||!plot.textContent.includes('17:30')||
+      get('plan-periods').children[0].offsetTop!==get('plan-periods').children[1].offsetTop||
+      doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
+    result.textContent='Upcoming baseline preview failed';
     return;
   }
   scenario='revised';
@@ -278,6 +301,18 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(!get('plan').textContent.includes('800 W')||!get('budget-change').textContent.includes('10-day budget')){
     result.textContent='Budget lost after tab restore';
+    return;
+  }
+  scenario='active';
+  clock=start+5*60000;
+  get('refresh').click();
+  await tick();
+  if(get('decision').hidden||get('graph').hidden||get('used-key').hidden||
+      get('chart').querySelectorAll('polyline').length!==2||
+      !get('plan-periods').querySelector('[aria-current="time"]')||
+      get('plan-heading').textContent!=='Starting limits'||!get('loading-panel').hidden||
+      doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
+    result.textContent='Live graph transition failed';
     return;
   }
   result.textContent = 'PASS';

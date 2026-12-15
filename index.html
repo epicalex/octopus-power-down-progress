@@ -1,23 +1,25 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=29"><script type="module" src="app.mjs?v=30"></script></head>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=31"><script type="module" src="app.mjs?v=31"></script></head>
 <body><main><header><a class="brand" href="./" aria-label="Power Down home"><span class="mark">ϟ</span> POWER DOWN</a><span class="tag">Independent tracker</span></header>
 <section id="setup"><div class="intro"><p class="eyebrow">OCTOPUS ENERGY · HOME MINI</p><h1>Use less.<br>See your progress.</h1><p>Track your Power Down event in one place.</p></div><div class="setup-grid"><form id="connect" class="card"><h2>Connect your meter</h2><p>Requires an Octopus Home Mini.</p><div id="key-entry"><label for="key">Octopus API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste API key">
 <label class="remember"><input type="checkbox" id="remember" checked>Remember on this device</label>
 <p class="small">Key saved unencrypted. This tab remembers recent estimates and results. Other pages on this domain can read it. Use only on a trusted device.</p></div><div id="picker" hidden><label for="account">Octopus account</label><select id="account" required disabled></select><button id="cancel" type="button" class="secondary">Use another key</button></div><label for="region">Bank holiday region</label><select id="region"><option value="england-and-wales">England &amp; Wales</option><option value="scotland">Scotland</option></select><p role="status" id="connect-status"></p><button id="connect-button" type="submit">View my power down progress</button><button id="forget" type="button" class="secondary" hidden>Forget saved key</button><button id="demo" class="secondary" type="button">Try demo</button></form><aside class="card instructions"><h2>Get your API key</h2><ol><li>Open your <a href="https://octopus.energy/dashboard/new/accounts/personal-details/api-access" target="_blank" rel="noopener noreferrer">Octopus API settings</a>.</li><li>Sign in to Octopus and copy your API key.</li><li>Paste the key and select <strong>View my power down progress</strong>.</li></ol><p>No account needed here. No ads. No tracking.</p><details><summary>Before you connect</summary><p>Your key gives access to your Octopus account. Use a trusted copy of this app. It is sent directly to Octopus, never GitHub.</p><p>Join each event in the Octopus app. Choose the import meter enrolled in Saving Sessions.</p><p>A smart meter alone is not enough. No telemetry can mean a missing, offline or unsupported Home Mini.</p></details></aside></div></section>
 <p id="status" role="status" aria-live="polite"></p>
-<section id="dashboard" hidden><div class="dashboard-head"><div><p class="eyebrow" id="mode">YOUR METER</p><h1>Your Power Down</h1></div><button id="disconnect" class="secondary">Disconnect</button></div><p id="storage-note" class="small"></p>
+<span class="sr-only" id="loading-status" role="status"></span><section id="dashboard" hidden><div class="dashboard-head"><div><p class="eyebrow" id="mode">YOUR METER</p><h1>Your Power Down</h1></div><button id="disconnect" class="secondary">Disconnect</button></div><p id="storage-note" class="small"></p>
 <div class="selectors"><label id="meter-label" hidden>Import meter<select id="meter"></select></label><label id="event-label" hidden>Joined event<select id="event"></select></label></div><p class="small" id="meter-help" hidden>Choose the meter enrolled in Saving Sessions.</p>
 <button type="button" id="finish-demo" class="secondary" hidden>Preview session end</button>
-<div class="event-banner"><div><span id="event-state" class="pill">No joined event</span><h2 id="event-time">Waiting for your next session</h2></div><span id="countdown"></span></div><p class="small" id="budget-change" hidden></p><p id="data-state" role="status" class="small"></p>
-<section class="card" id="plan" hidden>
-<h2>Estimated power budget</h2>
-<p id="plan-note" class="small"></p>
-<div id="plan-periods"></div>
-</section>
+<div id="loading-banner" hidden aria-hidden="true"><div><i class="placeholder"></i><i class="placeholder"></i></div><i class="placeholder"></i></div>
+<div class="event-banner" id="event-banner"><div><span id="event-state" class="pill">No joined event</span><h2 id="event-time">Waiting for your next session</h2></div><span id="countdown"></span></div><p class="small" id="budget-change" hidden></p><p id="data-state" role="status" class="small"></p>
+<div id="loading-panel" class="card chart-card" hidden aria-hidden="true">
+<i class="placeholder"></i><i class="placeholder"></i>
+<div class="loading-periods"><i class="placeholder"></i><i class="placeholder"></i></div>
+<div class="loading-legend"><i class="placeholder"></i><i class="placeholder"></i></div>
+<i class="placeholder loading-plot"></i>
+</div>
 <section class="card chart-card" id="live-panel">
-<div class="period-heading"><span class="eyebrow" id="period-label">THIS HALF-HOUR</span><strong id="budget-period"></strong></div>
+<div class="period-heading" id="live-heading"><span class="eyebrow" id="period-label">THIS HALF-HOUR</span><strong id="budget-period"></strong></div>
 <div class="live-grid">
-<div class="decision">
+<div class="decision" id="decision">
 <h2 id="comparison" aria-live="polite"></h2>
 <p id="saving-target"></p>
 <div class="power-pair">
@@ -27,13 +29,21 @@
 <aside id="saving-prompt" hidden>Pause high-power appliances if safe. Check the oven, kettle, microwave or hoover.</aside>
 </div>
 <div id="period-plot">
+<section id="plan">
+<h2 id="plan-heading">Estimated power budget</h2>
+<p id="plan-note" class="small"></p>
+<div id="plan-periods"></div>
+</section>
+<div id="graph">
 <div class="chart-heading"><h2>Whole session</h2><span class="small">Cumulative kWh</span></div>
-<div class="legend"><span>Used</span><span class="base" id="baseline-key">Baseline</span><span id="forecast-key" hidden>Projected</span></div>
+<div class="legend"><span id="used-key">Used</span><span class="base" id="baseline-key">Baseline</span><span id="forecast-key" hidden>Projected</span></div>
 <svg id="chart" role="img" aria-label="Session usage in kWh" aria-describedby="forecast-note"></svg>
 <p id="forecast-note" class="small"></p>
 </div>
 </div>
+</div>
 </section>
+<div id="loading-history" hidden aria-hidden="true"><div class="card"><i class="placeholder"></i></div><div class="card"><i class="placeholder"></i><i class="placeholder"></i></div></div>
 <details class="card" id="session-details"><summary>Session breakdown</summary>
 <p>Each half-hour is scored separately. Savings don’t carry over.</p>
 <p id="chart-caption" class="small"></p>
@@ -66,6 +76,7 @@
 <p class="small">Did we predict your savings correctly? Choose a confirmed session.</p>
 <div class="audit-controls"><select id="audit-session" aria-label="Confirmed Power Down"></select><button id="compare" type="button">Compare</button></div>
 <p id="audit-status" role="status" class="small"></p>
+<div id="audit-loading" aria-hidden="true"></div>
 <div id="audit-output" hidden>
 <table aria-label="Session totals in kWh"><thead><tr><th>kWh</th><th>Tracker</th><th>Octopus</th></tr></thead><tbody id="audit-rows"></tbody></table>
 <p class="small">Baseline is expected use. We add up savings from each half-hour below baseline. Going over in another half-hour doesn’t cancel them.</p>
@@ -85,10 +96,10 @@
 <tbody id="pattern-rows"></tbody><tfoot id="pattern-total"></tfoot></table></div>
 <p>Comparisons use groups with at least 5 confirmed results. Small samples can be misleading.</p>
 </details>
-<p class="small">UK time · Tap Refresh for new results</p><div class="table-wrap"><table id="history" aria-label="Past Power Downs">
+<p class="small">Octopus results · UK time · Tap Refresh to check</p><div class="table-wrap"><table id="history" aria-label="Past Power Downs">
 <thead><tr>
 <th scope="col" aria-sort="descending"><button data-sort="start">Date</button></th>
-<th scope="col" class="result-column">Result</th>
+<th scope="col" class="result-column">Octopus result</th>
 <th scope="col"><button data-sort="rewarded">Saved (kWh)</button></th>
 <th scope="col"><button data-sort="points">Points</button></th>
 </tr></thead><tbody id="results"></tbody></table></div><button id="more" class="secondary" hidden>Show all</button></section>

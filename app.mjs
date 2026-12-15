@@ -56,7 +56,29 @@ function disconnect(){
   reset();
 }
 const connectLabel=$('connect-button').textContent;
+function placeholderRows(container,count){
+  const rows=Array.from({length:count},()=>{
+    const row=document.createElement('i');
+    row.className='placeholder loading-row';
+    row.setAttribute('aria-hidden','true');
+    return row;
+  });
+  container.replaceChildren(...rows);
+}
+function setLoading(initial,baseline=false){
+  const loading=initial||baseline;
+  if($('dashboard').getAttribute('aria-busy')!==String(loading))$('dashboard').setAttribute('aria-busy',String(loading));
+  $('loading-banner').hidden=!initial;
+  $('loading-history').hidden=!loading;
+  $('loading-panel').hidden=!loading;
+  $('event-banner').hidden=initial;
+  $('session-details').hidden=loading;
+  $('disconnect').disabled=initial&&!meters.length;
+  const label=initial?'Loading Power Downs…':baseline?'Loading your budget…':'';
+  if($('loading-status').textContent!==label)$('loading-status').textContent=label;
+}
 function reset(){
+  setLoading(false);
   summaries={};
   $('budget-change').hidden=true;
   recap=null;
@@ -66,6 +88,7 @@ function reset(){
   $('finish-demo').hidden=true;
   $('session-details').open=false;
   $('plan-periods').replaceChildren();
+  $('baseline-note').textContent='';
   byHour=false;
   sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
   expanded=false;sessionsFailed=false;enrolled=false;
@@ -263,6 +286,7 @@ function clearAudit(){
   auditRequest++;
   $('compare').disabled=false;
   $('audit-output').hidden=true;
+  $('audit-loading').replaceChildren();
   $('audit-rows').replaceChildren();
   $('audit-status').textContent=$('audit-source').textContent='';
 }
@@ -295,6 +319,7 @@ $('compare').onclick=async()=>{
       totals=sessionTotals({complete:true,periods:e.demoPeriods});
       source='Example comparison · Fictional data.';
     }else if(!totals){
+      placeholderRows($('audit-loading'),3);
       const result=await fetchBaseline(client,meter(),e,generation,true);
       if(request!==auditRequest||!result)return;
       totals=sessionTotals(estimateResult(e,result.slots,{rows:[],through:e.start},result.history));
@@ -326,7 +351,10 @@ $('compare').onclick=async()=>{
   }catch{
     if(request===auditRequest)$('audit-status').textContent='Couldn’t load meter history. Try again later.';
   }finally{
-    if(request===auditRequest)$('compare').disabled=false;
+    if(request===auditRequest){
+      $('audit-loading').replaceChildren();
+      $('compare').disabled=false;
+    }
   }
 };
 
@@ -365,8 +393,9 @@ function drawRecap(){
     if(!demo&&!matchingSummary('estimate',e)){
       saveSummary('estimate',{...scope(e),totals:sessionTotals(estimate),at:now()});
     }
-    title.textContent='Estimate · '+title.textContent;
-    note.textContent=sessionTotals(estimate).saved.toFixed(3)+' kWh estimated savings · Tap Refresh for Octopus confirmation.';
+    title.textContent='Tracker estimate · '+title.textContent;
+    note.textContent=sessionTotals(estimate).saved.toFixed(3)+' kWh estimated savings · '+
+      (e.resultsStatus==='MISSING_READINGS'?'Octopus reported missing readings.':'Octopus result pending.');
   }
   for(const p of estimate.periods){
     const row=document.createElement('div'),outcome=document.createElement('strong');
@@ -395,6 +424,7 @@ async function updateRecap(c,m,g,force){
   state.next=Infinity;
   state.message='Checking meter readings…';
   drawRecap();
+  if(!state.estimate)placeholderRows($('recap-rows'),Math.ceil((e.end-e.start)/HALF));
   try{
     if(!state.slots?.length||force){
       const result=await fetchBaseline(c,m,e,g,true);
@@ -457,8 +487,10 @@ function svgWriter(svg){
   };
 }
 function drawSession(result,forecast){
-  $('period-plot').hidden=!isActive(now());
-  if($('period-plot').hidden)return;
+  const active=isActive(now());
+  $('used-key').hidden=!active||!result.periods.some(p=>p.used!==null);
+  $('graph').hidden=!active&&result.total===null;
+  if($('graph').hidden){$('chart').replaceChildren();return;}
   const note=$('forecast-note');
   note.textContent='';
   $('forecast-key').hidden=true;
@@ -487,7 +519,7 @@ function drawSession(result,forecast){
   }
   periods.forEach((p,i)=>{
     const x=left+i*step;
-    if(p===current)add('rect',{x,y:27,width:step,height:185,fill:'#96f7d1',opacity:.055});
+    if(active&&p===current)add('rect',{x,y:27,width:step,height:185,fill:'#96f7d1',opacity:.055});
     if(i)add('line',{x1:x,x2:x,y1:20,y2:219,stroke:'#8190b3','stroke-width':1.5});
     if(!i || (i%tickEvery===0 && right-x>=60)){
       add('text',{x,y:244,'text-anchor':i?'middle':'start'},time(p.start));
@@ -503,7 +535,7 @@ function drawSession(result,forecast){
   for(const p of lines.baseline){
     add('circle',{cx:x(p.time),cy:y(p.kwh),r:4,fill:'#ff758a'});
   }
-  plot(lines.usage,'#96f7d1');
+  if(active)plot(lines.usage,'#96f7d1');
   if(projected!==null){
     $('forecast-key').hidden=false;
     const end=x(current.end);
@@ -520,6 +552,11 @@ function drawSession(result,forecast){
 function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.append(value===null?'—':(digits?Number(value).toFixed(digits):value.toLocaleString('en-GB'))+' ');if(value!==null){const small=document.createElement('small');small.textContent=unit;el.append(small);}}
 function renderPlan(periods){
   const rows=$('plan-periods');
+  const t=now(),active=isActive(t);
+  const key=periods.map(p=>[p.start,p.kwh,p.available,p.start<=t&&t<p.end].join(':')).join('|');
+  if(key&&rows.childElementCount&&rows.dataset.plan===key)return;
+  rows.dataset.plan=key;
+  $('plan-heading').textContent=active?'Starting limits':'Estimated power budget';
   rows.replaceChildren();
   const note=$('plan-note');
   if(!periods.length){
@@ -527,12 +564,14 @@ function renderPlan(periods){
     return;
   }
   note.textContent=periods.some(p=>p.kwh>0)?'Keep your average power below each limit.':periods.some(p=>p.kwh===null)?'Too little history to estimate. Delay high-power tasks until the session ends.':'No import to reduce in these periods.';
-  if(periods[0].kwh!==null)note.textContent+=' Based on '+periods[0].available+' comparable days.';
+  if(periods[0].kwh!==null)note.textContent=active?'Original average for each half-hour.':
+    note.textContent+' Based on '+(periods[0].available??periods[0].samples.length)+' comparable days.';
   for(const p of periods){
     const item=document.createElement('div'),label=document.createElement('span');
     const amount=document.createElement('strong');
     label.textContent=time(p.start)+'–'+time(p.end);
     amount.textContent=p.kwh===null?'Unavailable':Math.ceil(p.kwh*2000-1e-9).toLocaleString('en-GB')+' W';
+    if(active&&p.start<=t&&t<p.end)item.setAttribute('aria-current','time');
     item.append(label,amount);
     rows.append(item);
   }
@@ -550,11 +589,16 @@ function render(){
   $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every minute${fresh?'':' · Data stale'}`:'Waiting for telemetry';
   if(!demo&&retryAt>t)$('data-state').textContent='Home Mini rate limit · Retry at '+time(retryAt)+(fresh?'':' · No fresh data');
   $('breakdown').replaceChildren();
-  $('dashboard').classList.toggle('idle',!selected);
+  const initial=!demo&&!sessionTime&&!sessionsFailed;
+  const loadingBudget=!!selected&&!slots.length&&busy;
+  setLoading(initial,loadingBudget);
+  $('dashboard').classList.toggle('idle',!initial&&!selected);
+  $('refresh').hidden=initial;
   $('dashboard').classList.toggle('upcoming',!!selected&&selected.start>t);
-  $('idle').hidden=!!selected;
-  $('plan').hidden=!selected||selected.start<=t;
-  $('live-panel').hidden=!active;
+  $('idle').hidden=initial||!!selected;
+  $('live-heading').hidden=$('decision').hidden=!active;
+  $('live-panel').hidden=!selected||loadingBudget;
+  if(initial)return;
   if(!active)$('saving-prompt').hidden=true;
   if(!selected){
     $('idle-title').textContent=sessionsFailed?'Sessions unavailable':!sessionTime?'Checking sessions…':!enrolled?'Join Saving Sessions':'No Power Down booked';
@@ -565,9 +609,10 @@ function render(){
   $('event-state').textContent=state;$('event-time').textContent=`${date(selected.start)} · ${time(selected.start)}–${time(selected.end)}`;
   $('countdown').textContent=state==='Upcoming'?'Starts in '+durationLabel(selected.start-t):
     active?durationLabel(selected.end-t)+' left':'';
+  if(loadingBudget)return;
   const through=live?.through??t;
   const result=progress(selected,slots,live?live.rows:[],t,through);
-  if(!active)renderPlan(result.periods);
+  renderPlan(result.periods);
   const period=result.current;
   const canUse=period&&(t<=period.start||(fresh&&through>period.start&&t-through<180000&&result.used!==null));
   const ready=active&&canUse&&fresh&&retryAt<=t;
@@ -642,8 +687,8 @@ async function fetchBaseline(c,m,e,g,includeSession=false){
   return includeSession?{slots:periods,history:history.filter(r=>r.start>=e.start&&r.end<=e.end)}:periods;
 }
 async function refresh(force=false){
-  if(demo){render();return;}if(!client||busy||document.hidden||$('dashboard').hidden)return;
-  busy=true;$('refresh').disabled=true;$('meter').disabled=true;$('event').disabled=true;const g=generation,c=client;let errors=[];
+  if(demo){render();return;}if(!client||!meters.length||busy||document.hidden||$('dashboard').hidden)return;
+  busy=true;render();$('refresh').disabled=true;$('meter').disabled=true;$('event').disabled=true;const g=generation,c=client;let errors=[];
   try{
     if(Date.now()-lastSessionCheck>=(force||sessionsFailed?60000:15*60000)){
       lastSessionCheck=Date.now();
@@ -686,13 +731,14 @@ async function refresh(force=false){
         }
       }
     }else if(isActive(t))errors.push('No compatible smart import device found. Live tracking requires a Home Mini.');
-    await updateRecap(c,m,g,force);
-    if(g!==generation)return;
     if(selected&&m&&!document.hidden){try{await loadBaseline(c,m,selected,g,force);}catch(e){errors.push('Baseline: '+e.message);}}
     if(g!==generation)return;
-    message(errors.join(' '));failures=errors.length?Math.min(failures+1,5):0;render();
+    render();
+    await updateRecap(c,m,g,force);
+    if(g!==generation)return;
+    message(errors.join(' '));failures=errors.length?Math.min(failures+1,5):0;
   }finally{
-    if(g===generation){busy=false;$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);
+    if(g===generation){busy=false;render();$('refresh').disabled=false;$('meter').disabled=false;$('event').disabled=false;clearTimeout(timer);
       const t=Date.now();
       const nextPoll=isActive(t)&&meter()?.device?Math.max(retryAt,lastPoll+pollMs):Infinity;
       const nextStart=selected&&selected.start>t?selected.start:Infinity;
@@ -717,6 +763,7 @@ $('connect').addEventListener('submit',async e=>{
   }
   const g=generation,c=client;
   button.disabled=true;$('key').disabled=true;
+  showDashboard();
   try{
     if($('picker').hidden){
       status.textContent='Finding accounts…';
@@ -736,6 +783,7 @@ $('connect').addEventListener('submit',async e=>{
         for(const number of accounts)option(picker,number,number);
         $('key-entry').hidden=true;$('picker').hidden=false;
         button.textContent='Continue';status.textContent='';
+        $('dashboard').hidden=true;$('setup').hidden=false;setLoading(false);
         picker.disabled=false;picker.focus();return;
       }
     }else{
@@ -757,7 +805,10 @@ $('connect').addEventListener('submit',async e=>{
   }catch(err){
     if(g!==generation)return;
     if($('picker').hidden)reset();
-    else picker.disabled=false;
+    else {
+      $('dashboard').hidden=true;$('setup').hidden=false;setLoading(false);
+      picker.disabled=false;
+    }
     status.textContent=err.message;
   }finally{
     if(g===generation)button.disabled=false;
