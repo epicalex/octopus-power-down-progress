@@ -1,7 +1,7 @@
 import {demoHistory} from '../demo.mjs';
 import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from '../model.mjs';
 import assert from 'assert';
-import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
+import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,reconcileResults,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
@@ -89,7 +89,21 @@ test('no saving prompt for exhausted or unknown budgets',()=>{
 test('ended event has no remaining power budget',()=>assert.equal(progress(event,slots,[{start,kwh:.1},{start:start+HALF,kwh:.2}],event.end).budget,null));
 test('over budget clamps remaining watts at zero',()=>assert.equal(progress(event,slots,[{start,kwh:2}],start+1000).budget,0));
 test('summer slots match UK local time across DST',()=>{assert.equal(localParts(Date.parse('2026-07-01T16:00Z')).time,'17:00');assert.equal(localParts(start).time,'17:00');});
-test('duplicate reading excludes the affected day',()=>assert.equal(baseline(event,[...history,history[0]],[],new Set())[0].available,9));
+test('identical repeats keep the budget stable regardless of order',()=>{
+  assert.deepEqual(baseline(event,[...history,history[0]].reverse(),[],new Set()),baseline(event,history,[],new Set()));
+});
+test('conflicting repeats exclude the day',()=>assert.equal(baseline(event,[...history,{...history[0],kwh:1}],[],new Set())[0].available,9));
+test('settlement survives a pending or omitted row and accepts a correction',()=>{
+  const old={...event,id:'1',resultsStatus:'SUCCESS',points:56};
+  for(const rows of [[],[{...old,resultsStatus:'CALCULATING',points:null}]]){
+    const retained=reconcileResults([old],rows,event.end);
+    assert.deepEqual(retained,[{...old,retained:true}]);
+    const correction={...old,resultsStatus:'PARTIAL_SUCCESS',points:24};
+    assert.deepEqual(reconcileResults(retained,[correction],event.end),[correction]);
+  }
+});
+const incomplete=new Octopus('sample','sample',async()=>({ok:true,json:async()=>({count:2,results:[],next:null})}));
+await assert.rejects(incomplete.history({mpan:'1',serial:'a'},start,event.end),/Incomplete meter history/);
 test('non-half-hour event fails explicitly',()=>assert.throws(()=>baseline({...event,start:start+1000},history,[],new Set())));
 test('only joined TURN_DOWN events are tracked',()=>{const result=normalizeEvents({events:[],account:{joinedEvents:[{eventId:1,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_UP'},{eventId:2,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_DOWN'}]}});assert.equal(result.joined.length,1);assert.equal(result.joined[0].id,'2');});
 // API tests use injected transport; no customer credentials or network calls.

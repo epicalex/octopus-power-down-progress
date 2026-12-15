@@ -103,15 +103,21 @@ export class Octopus {
   }
   async history(meter,start,end){
     const root=`https://api.octopus.energy/v1/electricity-meter-points/${encodeURIComponent(meter.mpan)}/meters/${encodeURIComponent(meter.serial)}/consumption/`;
-    let url=root+'?'+new URLSearchParams({period_from:new Date(start).toISOString(),period_to:new Date(end).toISOString(),page_size:'1500',order_by:'period'}), rows=[];
+    let url=root+'?'+new URLSearchParams({period_from:new Date(start).toISOString(),period_to:new Date(end).toISOString(),page_size:'3500',order_by:'period'}), rows=[], expected=null;
     for(let page=0;url&&page<10;page++) {
       // Do not forward the API key to untrusted pagination URLs.
       const u=new URL(url);if(u.origin!=='https://api.octopus.energy'||u.pathname!==new URL(root).pathname) throw new Error('Unexpected history pagination URL.');
       const d=await this.request(url,{headers:{Authorization:'Basic '+btoa(this.key+':')}});
       if(!Array.isArray(d.results)) throw new Error('Usage history unavailable.');
+      if(Number.isInteger(d.count)){
+        expected??=d.count;
+        if(expected!==d.count)throw new Error('Meter history changed during loading. Refresh to retry.');
+      }
       rows.push(...d.results.map(r=>({start:Date.parse(r.interval_start),end:Date.parse(r.interval_end),kwh:num(r.consumption)})));url=d.next;
     }
-    if(url) throw new Error('Usage history exceeds the supported range.');return rows;
+    if(url) throw new Error('Usage history exceeds the supported range.');
+    if(expected!==null&&rows.length!==expected)throw new Error('Incomplete meter history. Refresh to retry.');
+    return rows;
   }
 }
 

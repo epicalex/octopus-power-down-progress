@@ -38,6 +38,8 @@ export function baseline(event,history,events,holidays){
     const {day,time}=localParts(row.start);
     if(!readings.has(day))readings.set(day,new Map());
     const values=readings.get(day),value=num(row.kwh);
+    // Repeated identical intervals can straddle pages. Never pick between conflicting values.
+    if(values.has(time)&&values.get(time)===value)continue;
     values.set(time,values.has(time)||value<0?null:value);
   }
   const total=day=>[...readings.get(day).values()].reduce((sum,v)=>sum+v,0);
@@ -149,6 +151,23 @@ export function sessionSummary(past) {
     }
   }
   return {counts,classified,total};
+}
+
+export function confirmed(e){
+  return ['SUCCESS','PARTIAL_SUCCESS','FAIL'].includes(e?.resultsStatus);
+}
+
+// Preserve the last confirmation through a transient pending or omitted row.
+// A new confirmed result always supersedes the previous one.
+export function reconcileResults(previous,incoming,now){
+  const rows=new Map(incoming.map(e=>[e.id,e]));
+  for(const old of previous){
+    if(!confirmed(old)||old.end>now)continue;
+    const next=rows.get(old.id);
+    if(next&&(confirmed(next)||next.start!==old.start||next.end!==old.end))continue;
+    rows.set(old.id,{...old,retained:true});
+  }
+  return [...rows.values()].sort((a,b)=>a.start-b.start);
 }
 
 // Keep settled rows in memory while replacing the bookable schedule, including cancellations.

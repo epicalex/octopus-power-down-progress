@@ -1,6 +1,6 @@
-import {demoHistory} from './demo.mjs?v=28';
-import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=28';
-import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=28';
+import {demoHistory} from './demo.mjs?v=29';
+import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=29';
+import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=29';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -26,7 +26,26 @@ function pauseTelemetry(error){
   try{localStorage.setItem(cooldownKey,String(retryAt));}catch{}
 }
 let saved=false, expanded=false, sessionsFailed=false, enrolled=false;
+// Only the last summary of each kind survives a reload in a remembered tab.
+const summaryKey=storageName+':tab';
+let summaries={};
+function saveSummary(kind,value){
+  summaries[kind]=value;
+  if(saved)try{sessionStorage.setItem(summaryKey,JSON.stringify(summaries));}catch{}
+}
+function sameSession(a,b){
+  return a?.id===b.id&&a.start===b.start&&a.end===b.end;
+}
+function scope(e){
+  const m=meter();
+  return {id:e.id,start:e.start,end:e.end,meter:[m.mpan,m.serial,$('region').value].join('/')};
+}
+function matchingSummary(kind,e){
+  const item=summaries[kind];
+  return sameSession(item,e)&&item.meter===scope(e).meter?item:null;
+}
 function forget(){
+  try{sessionStorage.removeItem(summaryKey);}catch{}
   try{localStorage.removeItem(storageName);}
   catch {if(saved){$('storage-note').textContent=$('connect-status').textContent='Could not remove key. Clear browser site data.';return false;}}
   saved=false;$('forget').hidden=true;
@@ -38,6 +57,8 @@ function disconnect(){
 }
 const connectLabel=$('connect-button').textContent;
 function reset(){
+  summaries={};
+  $('budget-change').hidden=true;
   recap=null;
   $('recap').hidden=true;
   $('recap-rows').replaceChildren();
@@ -265,31 +286,33 @@ $('compare').onclick=async()=>{
   const request=auditRequest;
   $('compare').disabled=true;
   $('audit-status').textContent='Comparing session totals…';
-  let estimate=recap?.id===e.id?recap.estimate:null;
-  let source='Using the estimate from this page.';
+  const original=demo?null:matchingSummary('estimate',e);
+  let totals=original?.totals;
+  let source=original?'First estimate in this tab · '+date(original.at)+' '+time(original.at)+'.':'';
   const baseline=e.reportedBaseline,used=e.reportedUsage;
   try{
     if(demo){
-      estimate={complete:true,periods:e.demoPeriods};
+      totals=sessionTotals({complete:true,periods:e.demoPeriods});
       source='Example comparison · Fictional data.';
-    }else if(!estimate?.complete){
+    }else if(!totals){
       const result=await fetchBaseline(client,meter(),e,generation,true);
       if(request!==auditRequest||!result)return;
-      estimate=estimateResult(e,result.slots,{rows:[],through:e.start},result.history);
+      totals=sessionTotals(estimateResult(e,result.slots,{rows:[],through:e.start},result.history));
       source='Recalculated from current meter history. The original estimate may differ.';
     }
-    const totals=sessionTotals(estimate);
     const format=value=>Number.isFinite(value)?value.toFixed(3):'—';
+    // Compare the displayed values so the explanation agrees with the table.
     const differences=[];
+    const wh=value=>Math.round(Number(format(value))*1000);
     for(const [label,ours,theirs] of [['Baseline',totals.baseline,baseline],['Used',totals.used,used],['Saved',totals.saved,e.reportedSaved]]){
       const row=$('audit-rows').insertRow();
       const heading=document.createElement('th');
       heading.scope='row';
       heading.textContent=label;
       row.append(heading);
-      const diff=Number.isFinite(ours)&&Number.isFinite(theirs)?Number((Number(format(ours))-Number(format(theirs))).toFixed(3)):null;
+      const diff=Number.isFinite(ours)&&Number.isFinite(theirs)?(wh(ours)-wh(theirs))/1000:null;
       differences.push(diff);
-      for(const text of [format(ours),format(theirs),(diff>0?'+':'')+format(diff)])row.insertCell().textContent=text;
+      for(const text of [format(ours),format(theirs)])row.insertCell().textContent=text;
     }
     const [baseDiff,useDiff,saveDiff]=differences;
     const summary=saveDiff===null?'Savings comparison unavailable.':saveDiff===0?'Savings match to 3 decimal places.':
@@ -297,8 +320,8 @@ $('compare').onclick=async()=>{
     const detail=baseDiff===null||useDiff===null?'Some totals are unavailable.':
       baseDiff===0&&useDiff===0?'Baseline and usage match to 3 decimal places.':
       baseDiff===0?'Baseline matches. Usage differs.':useDiff===0?'Usage matches. Baseline differs.':'Both baseline and usage differ.';
-    $('audit-status').textContent=summary+' '+detail;
-    $('audit-source').textContent=source+' Import only.';
+    $('audit-status').textContent=summary+' '+detail+(e.retained?' Showing the last confirmed result.':'');
+    $('audit-source').textContent=source+' Tracker uses import only.';
     $('audit-output').hidden=false;
   }catch{
     if(request===auditRequest)$('audit-status').textContent='Couldn’t load meter history. Try again later.';
@@ -313,9 +336,6 @@ function recentSession(){
   const t=now();
   return events.some(e=>e.start<=t&&t<e.end)?null:lastCompleted(events,t);
 }
-function confirmed(e){
-  return ['SUCCESS','PARTIAL_SUCCESS','FAIL'].includes(e.resultsStatus);
-}
 function drawRecap(){
   const e=recentSession();
   $('recap').hidden=!e;
@@ -329,7 +349,7 @@ function drawRecap(){
   if(confirmed(e)){
     title.className=e.resultsStatus;
     title.textContent={SUCCESS:'Full success',PARTIAL_SUCCESS:'Partial success',FAIL:'Unsuccessful'}[e.resultsStatus];
-    note.textContent=['Confirmed by Octopus',e.rewarded!=null?e.rewarded.toFixed(3)+' kWh saved':null,
+    note.textContent=[e.retained?'Last confirmed by Octopus · No fresh result':'Confirmed by Octopus',e.rewarded!=null?e.rewarded.toFixed(3)+' kWh saved':null,
       e.points!=null?e.points.toLocaleString('en-GB')+' Octopoints':null].filter(Boolean).join(' · ');
     return;
   }
@@ -342,6 +362,9 @@ function drawRecap(){
     title.className=estimate.status;
     title.textContent=estimate.hits===0?'Target missed':estimate.hits===estimate.periods.length?
       'Target met':`Target met in ${estimate.hits} of ${estimate.periods.length} half‑hours`;
+    if(!demo&&!matchingSummary('estimate',e)){
+      saveSummary('estimate',{...scope(e),totals:sessionTotals(estimate),at:now()});
+    }
     title.textContent='Estimate · '+title.textContent;
     note.textContent=sessionTotals(estimate).saved.toFixed(3)+' kWh estimated savings · Tap Refresh for Octopus confirmation.';
   }
@@ -419,7 +442,7 @@ function populateEvents(){
   visible.forEach(e=>option($('event'),e.id,date(e.start)+' · '+time(e.start)+'–'+time(e.end)));
   selected=visible.find(e=>e.start<=t)||visible.find(e=>e.id===old)||visible[0]||null;
   if(selected)$('event').value=selected.id;
-  if(selected?.id!==old){slots=[];historyCache=null;live=null;message('');}
+  if(selected?.id!==old){$('budget-change').hidden=true;slots=[];historyCache=null;live=null;message('');}
   historyList();
   auditOptions();
   drawRecap();
@@ -586,6 +609,18 @@ async function loadBaseline(c,m,e,g,force){
   if(historyCache===cacheKey&&Date.now()-baselineFetched<1800000&&!force)return;
   const data=await fetchBaseline(c,m,e,g);
   if(!data||g!==generation)return;
+  const previous=matchingSummary('budget',e);
+  const watts=data.map(p=>p.kwh===null?null:Math.ceil(p.kwh*2000-1e-9));
+  const notice=$('budget-change');
+  if(watts.every(Number.isFinite)){
+    const days=data[0].samples.map(s=>s.day).join(',');
+    if(previous&&previous.watts.join()!==watts.join()){
+      const reason=previous.days===days?'Readings changed':'Comparable days changed';
+      notice.textContent=reason+' · Previous budget '+previous.watts.map(w=>w.toLocaleString('en-GB')+' W').join(' / ')+'.';
+      notice.hidden=false;
+    }
+    saveSummary('budget',{...scope(e),days,watts});
+  }else notice.hidden=true;
   slots=data;historyCache=cacheKey;baselineFetched=Date.now();
 }
 async function fetchBaseline(c,m,e,g,includeSession=false){
@@ -607,7 +642,13 @@ async function refresh(force=false){
         if(g!==generation)return;
         const normalized=normalizeEvents(raw);
         sessionTime=Date.now();
-        events=full?normalized.joined:updateBookings(events,normalized.joined,sessionTime);
+        if(full){
+          const previous=events.length?events:summaries.confirmed?[summaries.confirmed]:[];
+          events=reconcileResults(previous,normalized.joined,sessionTime);
+          const latest=lastCompleted(events.filter(confirmed),sessionTime);
+          if(latest)saveSummary('confirmed',latest);
+          clearAudit();
+        }else events=updateBookings(events,normalized.joined,sessionTime);
         participated=[...normalized.participated.filter(e=>e.type!=='TURN_DOWN'),...events];
         sessionsFailed=false;
         enrolled=!!raw.account?.hasJoinedCampaign;
@@ -694,6 +735,11 @@ $('connect').addEventListener('submit',async e=>{
     const result=await c.meters();
     if(g!==generation)return;
     if(!result.length)throw new Error('No active import meter on this account.');
+    summaries={account:c.account};
+    if(saved)try{
+      const cached=JSON.parse(sessionStorage.getItem(summaryKey));
+      if(cached?.account===c.account)summaries=cached;
+    }catch{}
     meters=result;
     meters.forEach((m,i)=>option($('meter'),i, m.serial+' · '+m.mpan));
     status.textContent='';showDashboard();await refresh();
@@ -708,7 +754,7 @@ $('connect').addEventListener('submit',async e=>{
 });
 $('disconnect').addEventListener('click',disconnect);
 $('refresh').addEventListener('click',()=>{if(!busy)refresh(true);});
-function changed(){if(busy){message('Wait for the current refresh, then change selection.');return;}slots=[];live=null;historyCache=null;render();refresh();}
+function changed(){$('budget-change').hidden=true;if(busy){message('Wait for the current refresh, then change selection.');return;}slots=[];live=null;historyCache=null;render();refresh();}
 $('meter').addEventListener('change',()=>{clearAudit();recap=null;drawRecap();changed()});
 $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('event').value)||null;changed();});
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.

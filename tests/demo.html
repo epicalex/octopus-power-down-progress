@@ -51,7 +51,7 @@ document.querySelector('iframe').onload = async function () {
     get('audit').open=true;
     get('compare').click();
     const saved=get('audit-rows').rows[2]?.cells;
-    if(!saved||saved[1].textContent!=='0.170'||saved[2].textContent!=='0.177'||saved[3].textContent!=='-0.007'){
+    if(!saved||saved[1].textContent!=='0.170'||saved[2].textContent!=='0.177'||!get('audit-status').textContent.includes('0.007 kWh less')){
       result.textContent='Demo comparison failed';
       return;
     }
@@ -128,7 +128,7 @@ document.querySelector('iframe').onload = async function () {
     if(String(url).includes('consumption/')){
       const results=Array.from({length:40},(_,i)=>{
       const t=start-(1+Math.floor(i/2))*86400000+(i%2)*1800000;
-      return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:.3};
+      return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:scenario==='revised' ? .4 : .3};
       });
       if(scenario==='upcoming')results.splice(8);
       if(scenario==='missing')results.splice(8);
@@ -144,7 +144,14 @@ document.querySelector('iframe').onload = async function () {
     }
     throw new Error('Unexpected test request');
   };
-  get('remember').checked=false;
+  // Keep fixture credentials and summaries out of the browser's real storage.
+  for(const name of ['localStorage','sessionStorage']){
+    const items=new Map();
+    Object.defineProperty(win,name,{value:{
+      setItem:(k,v)=>items.set(k,v),getItem:k=>items.get(k)??null,removeItem:k=>items.delete(k)
+    }});
+  }
+  get('remember').checked=true;
   get('key').value='sample';
   get('connect').requestSubmit();
   const tick=()=>new Promise(resolve=>setTimeout(resolve,50));
@@ -164,12 +171,25 @@ document.querySelector('iframe').onload = async function () {
   get('audit').open=true;
   get('compare').click();
   await tick();
-  if(!get('audit-source').textContent.includes('this page')||
-      get('audit-rows').rows[2]?.cells[3].textContent!=='-0.050'){
+  if(!get('audit-source').textContent.includes('First estimate in this tab')||
+      !get('audit-status').textContent.includes('0.050 kWh less')){
     result.textContent='Original comparison failed';
     return;
   }
+  settled=false;
+  win.dispatchEvent(new win.PageTransitionEvent('pagehide'));
+  win.dispatchEvent(new win.PageTransitionEvent('pageshow',{persisted:true}));
+  await tick();
+  get('compare').click();
+  await tick();
+  if(!get('recap-note').textContent.includes('Last confirmed')||
+      !get('audit-source').textContent.includes('First estimate in this tab')||queries!==1){
+    result.textContent='Tab restore failed';
+    return;
+  }
+  settled=true;
   get('disconnect').click();
+  get('remember').checked=false;
   scenario='published';
   get('key').value='sample';
   get('connect').requestSubmit();
@@ -183,6 +203,13 @@ document.querySelector('iframe').onload = async function () {
     return;
   }
   settled=false;
+  clock+=61000;
+  get('refresh').click();
+  await tick();
+  if(get('recap-title').textContent!=='Full success'||!get('recap-note').textContent.includes('Last confirmed')||queries!==1){
+    result.textContent='Confirmed result regressed';
+    return;
+  }
   clock=end+15*3600000;
   for(const mode of ['late','missing']){
     get('disconnect').click();
@@ -227,6 +254,14 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(!get('plan').textContent.includes('600 W')||get('plan').textContent.includes('readings')||queries!==2){
     result.textContent='Upcoming budget refresh failed';
+    return;
+  }
+  scenario='revised';
+  clock+=61000;
+  get('refresh').click();
+  await tick();
+  if(!get('plan').textContent.includes('800 W')||get('budget-change').hidden||!get('budget-change').textContent.includes('600 W')){
+    result.textContent='Budget change explanation failed';
     return;
   }
   result.textContent = 'PASS';
