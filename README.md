@@ -41,7 +41,7 @@ On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limit
 
 ## Sessions and results
 
-Between sessions, **Last Power Down** shows the most recent joined session. A confirmed result from Octopus takes precedence. For pending sessions that ended within 24 hours, the app requests the final readings for that exact window and compares complete half-hours with the estimated baseline. A missing minute prevents a verdict for that period. The app tries up to three times per page load, then waits for Refresh. Opening the page again rebuilds the recap without storing meter readings. Confirmed outcomes update on connection or Refresh.
+Between sessions, **Last Power Down** shows the most recent joined session. A confirmed result from Octopus takes precedence. For pending sessions that ended within 24 hours, the app requests the final readings for that exact window and compares complete half-hours with the estimated baseline. When rebuilding the baseline, the app uses any published consumption for the session itself. Otherwise it needs every Home Mini minute for that half-hour. It checks missing session readings up to three times per page load while visible. The recap shows the next check time. A missing historical sample blocks the affected baseline until Refresh reloads the history. The app shows how many samples were usable. Opening the page again rebuilds the recap without storing meter readings. Confirmed outcomes update on connection or Refresh.
 
 The demo includes 59 fictional past sessions across a year, including one pending result. It uses the same grouping and sorting as the live dashboard.
 

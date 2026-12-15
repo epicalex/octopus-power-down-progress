@@ -183,15 +183,19 @@ export function lastCompleted(events,t){
 }
 
 // A partial minute or an incomplete period cannot establish a finished result.
-export function estimateResult(event,slots,data){
+export function estimateResult(event,slots,data,history=[]){
   if(!slots.length||slots.length*HALF!==event.end-event.start)return null;
   const periods=slots.map((slot,i)=>{
+    const recorded=history.filter(r=>r.start===slot.start&&r.end===slot.end);
+    const meter=recorded.length===1?num(recorded[0].kwh):null;
     const rows=data.rows.filter(row=>row.start===slot.start);
-    const used=rows.length===1?num(rows[0].kwh):null;
-    const complete=slot.start===event.start+i*HALF&&slot.end===slot.start+HALF&&
-      data.through>=slot.end&&used!==null&&used>=0&&Number.isFinite(slot.kwh);
-    return {start:slot.start,end:slot.end,used:complete?used:null,target:slot.kwh,
-      hit:complete?slot.kwh-used>1e-9:null};
+    const mini=rows.length===1&&data.through>=slot.end?num(rows[0].kwh):null;
+    const valid=slot.start===event.start+i*HALF&&slot.end===slot.start+HALF;
+    const used=valid?[meter,mini].find(v=>v!==null&&v>=0)??null:null;
+    const samples=slot.samples??[];
+    return {start:slot.start,end:slot.end,used,target:slot.kwh,
+      available:samples.filter(r=>Number.isFinite(r.kwh)).length,required:samples.length,
+      hit:used!==null&&Number.isFinite(slot.kwh)?slot.kwh-used>1e-9:null};
   });
   const hits=periods.filter(p=>p.hit).length;
   const complete=periods.every(p=>p.hit!==null);

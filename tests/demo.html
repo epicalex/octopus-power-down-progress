@@ -73,7 +73,7 @@ document.querySelector('iframe').onload = async function () {
     get('finish-demo').click();
     if (get('recap').hidden || get('recap-rows').children.length !== 2 ||
         !get('recap-title').textContent.includes('1 of 2') ||
-        !get('recap-note').textContent.includes('estimate') ||
+        !get('recap-note').textContent.includes('Estimated result') ||
         !get('current-power').hidden || get('idle-title').textContent !== 'No Power Down booked') {
       result.textContent = 'End-of-session recap failed';
       return;
@@ -84,7 +84,7 @@ document.querySelector('iframe').onload = async function () {
   const win=this.contentWindow;
   const start=Date.parse('2026-12-11T17:00:00Z'),end=start+3600000;
   const iso=t=>new Date(t).toISOString();
-  let clock=end+300000,settled=false,queries=0;
+  let clock=end+300000,settled=false,queries=0,scenario="complete";
   win.Date.now=()=>clock;
   win.fetch=async (url,options)=>{
     const query=JSON.parse(options.body||'{}').query||'';
@@ -99,13 +99,21 @@ document.querySelector('iframe').onload = async function () {
         endAt:iso(end),resultsStatus:settled?'SUCCESS':'CALCULATING',rewardGivenInOctoPoints:settled?48:null}]
     }}});
     if(String(url).includes('bank-holidays'))return Response.json({'england-and-wales':{events:[]}});
-    if(String(url).includes('consumption/'))return Response.json({results:Array.from({length:40},(_,i)=>{
+    if(String(url).includes('consumption/')){
+      const results=Array.from({length:40},(_,i)=>{
       const t=start-(1+Math.floor(i/2))*86400000+(i%2)*1800000;
       return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:.3};
-    })});
+      });
+      if(scenario==='missing')results.shift();
+      if(scenario==='missing'||scenario==='published'){
+        results.push({interval_start:iso(start),interval_end:iso(start+1800000),consumption:.15},
+          {interval_start:iso(start+1800000),interval_end:iso(end),consumption:.45});
+      }
+      return Response.json({results});
+    }
     if(query.includes('smartMeterTelemetry')&&query.includes(iso(end))){
       queries++;
-      return gql({recent:Array.from({length:60},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?5:15}))});
+      return gql({recent:Array.from({length:scenario==='late'?59:60},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?5:15}))});
     }
     throw new Error('Unexpected test request');
   };
@@ -124,6 +132,33 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(queries!==1||get('recap-title').textContent!=='Full success'||!get('recap-note').textContent.includes('48 Octopoints')){
     result.textContent='Confirmed result failed';
+    return;
+  }
+  settled=false;
+  clock=end+15*3600000;
+  for(const mode of ['late','missing']){
+    get('disconnect').click();
+    scenario=mode;
+    get('key').value='sample';
+    get('connect').requestSubmit();
+    await tick();
+    const note=get('recap-note').textContent;
+    const rows=get('recap-rows').textContent;
+    if(mode==='late'&&(!note.includes('Next check at')||!rows.includes('Usage missing'))){
+      result.textContent='Retry message failed';
+      return;
+    }
+    if(mode==='missing'&&(!note.includes('No automatic retries')||!rows.includes('9 of 10')||!rows.includes('0.150 kWh used'))){
+      result.textContent='Missing comparison day failed';
+      return;
+    }
+  }
+  scenario='published';
+  clock+=61000;
+  get('refresh').click();
+  await tick();
+  if(queries!==2||!get('recap-title').textContent.includes('1 of 2')){
+    result.textContent='Historical recap recovery failed';
     return;
   }
   result.textContent = 'PASS';

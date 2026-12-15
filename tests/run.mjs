@@ -261,4 +261,21 @@ test('recap scores each complete half-hour independently',()=>{
   assert.equal(recap(.1,null).status,null);
   assert.equal(estimateResult(event,[],{rows:[],through:event.end}),null);
 });
+test('a missing comparison day keeps the measured usage and sample count',()=>{
+  const incomplete=baseline(event,history.slice(1),[],new Set());
+  const result=estimateResult(event,incomplete,{through:event.end,rows:[{start,kwh:.253}]});
+  assert.equal(result.periods[0].used,.253);
+  assert.equal(result.periods[0].target,null);
+  assert.equal(result.periods[0].available,9);
+  assert.equal(result.periods[0].required,10);
+  assert.equal(result.periods[0].hit,null);
+  assert.equal(result.status,null);
+});
+test('published half-hours fill missing minutes but duplicates and wrong lengths do not',()=>{
+  const partial={through:event.end-60000,rows:[{start,kwh:.1},{start:start+HALF,kwh:.2}]};
+  const last={start:start+HALF,end:event.end,kwh:0};
+  assert.equal(estimateResult(event,slots,partial,[last]).status,'SUCCESS');
+  assert.equal(estimateResult(event,slots,partial,[last,last]).status,null);
+  assert.equal(estimateResult(event,slots,partial,[{...last,end:event.end-60000}]).status,null);
+});
 console.log(`${tests} checks passed`);

@@ -1,6 +1,6 @@
 import {demoHistory} from './demo.mjs?v=20';
 import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
-import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult} from './model.mjs?v=22';
+import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult} from './model.mjs?v=23';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -259,53 +259,77 @@ function drawRecap(){
     return;
   }
   title.textContent='Result pending';
-  note.textContent=info?.message||'Waiting for Octopus to confirm your result.';
-  if(e.resultsStatus==='MISSING_READINGS')note.textContent='Octopus reported missing readings.';
+  note.textContent=info?.message||(e.resultsStatus==='MISSING_READINGS'?
+    'Octopus reported missing readings. Tap Refresh to check again.':
+    'Tap Refresh to check for an Octopus result.');
   if(!estimate)return;
   if(estimate.complete){
     title.className=estimate.status;
     title.textContent=estimate.hits===0?'Target missed':estimate.hits===estimate.periods.length?
       'Target met':`Target met in ${estimate.hits} of ${estimate.periods.length} half‑hours`;
-    note.textContent='Home Mini estimate · Awaiting Octopus confirmation';
+    note.textContent='Estimated result · Tap Refresh to check for Octopus confirmation.';
   }
   for(const p of estimate.periods){
     const row=document.createElement('div'),outcome=document.createElement('strong');
     row.append(time(p.start)+'–'+time(p.end));
     outcome.className=p.hit===null?'':p.hit?'SUCCESS':'FAIL';
-    outcome.textContent=p.hit===null?(p.target===null?'No baseline':'Waiting for readings'):
+    const usage=p.used===null?'Usage missing':p.used.toFixed(3)+' kWh used';
+    const target=p.target===null?`Baseline: ${p.available} of ${p.required} readings`:`Baseline: ${p.target.toFixed(3)} kWh`;
+    outcome.textContent=p.hit===null?usage+' · '+target:
       Math.abs(p.target-p.used)<1e-9?'At baseline':Math.abs(p.target-p.used).toFixed(3)+' kWh '+(p.hit?'below':'above')+' baseline';
     row.append(outcome);
     rows.append(row);
   }
 }
+function nextRecapCheck(e,state){
+  if(!e||state?.id!==e.id||confirmed(e)||state.attempts>=3||state.estimate?.complete||
+    state.next>=e.end+recapWindow||now()>=e.end+recapWindow)return Infinity;
+  return state.next;
+}
 async function updateRecap(c,m,g,force){
   const e=recentSession(),t=now();
-  if(!e||confirmed(e)||!m?.device||t-e.end>=recapWindow||document.hidden)return;
+  if(!e||confirmed(e)||!m||t-e.end>=recapWindow||document.hidden)return;
   if(recap?.id!==e.id)recap={id:e.id,attempts:0,next:0};
   const state=recap;
-  if(state.estimate?.complete||t<state.next||(!force&&state.attempts>=3))return;
-  retryAt=cooldown();
-  if(t<retryAt){
-    state.next=retryAt;
-    state.message='Waiting for the Home Mini rate limit to clear.';
-    return;
-  }
+  if(state.estimate?.complete||(!force&&t<nextRecapCheck(e,state)))return;
   state.attempts++;
-  state.next=t+pollMs*state.attempts;
-  state.message='Checking final readings…';
+  state.next=Infinity;
+  state.message='Checking meter readings…';
   drawRecap();
   try{
-    if(!state.slots?.length||force)state.slots=await fetchBaseline(c,m,e,g);
-    if(g!==generation||!state.slots||document.hidden)return;
-    const data=await c.telemetry(m,e.start,e.end);
-    if(g!==generation)return;
-    state.estimate=estimateResult(e,state.slots,data);
-    state.message=state.attempts<3?'Waiting for final readings…':'Incomplete readings · Tap Refresh to retry.';
+    if(!state.slots?.length||force){
+      const result=await fetchBaseline(c,m,e,g,true);
+      if(g!==generation||!result)return;
+      state.slots=result.slots;
+      state.history=result.history;
+    }
+    const estimate=data=>estimateResult(e,state.slots,data,state.history);
+    const missingUsage=()=>state.estimate?.periods.some(p=>p.used===null);
+    state.estimate=estimate({rows:[],through:e.start});
+    retryAt=cooldown();
+    if(missingUsage()&&m.device&&t>=retryAt&&!document.hidden){
+      const data=await c.telemetry(m,e.start,e.end);
+      if(g!==generation)return;
+      state.estimate=estimate(data);
+    }
+    const missingHistory=state.estimate?.periods.some(p=>p.target===null);
+    // A telemetry retry cannot repair missing comparable-day consumption.
+    if(missingUsage()&&m.device&&state.estimate.periods.some(p=>p.used===null&&p.target!==null)){
+      state.next=Math.max(retryAt,Date.now()+pollMs*state.attempts);
+    }
+    state.message=missingHistory?'Incomplete history for the baseline.':'Incomplete session readings.';
   }catch(error){
     if(g!==generation)return;
-    if(error instanceof RateLimitError){pauseTelemetry(error);state.next=retryAt;}
-    state.message='Estimate unavailable · Tap Refresh to retry.';
+    if(error instanceof RateLimitError){
+      pauseTelemetry(error);
+      state.next=retryAt;
+      state.message='Octopus rate limit.';
+    }else state.message='Couldn’t load meter readings.';
   }
+  const next=nextRecapCheck(e,state);
+  state.message+=Number.isFinite(next)?
+    ` Next check at ${time(next)} UK time while this tab is visible.`:
+    ' No automatic retries. Tap Refresh to check again.';
   drawRecap();
 }
 
@@ -465,11 +489,12 @@ async function loadBaseline(c,m,e,g){
   if(!data||g!==generation)return;
   slots=data;historyCache=cacheKey;baselineFetched=Date.now();
 }
-async function fetchBaseline(c,m,e,g){
+async function fetchBaseline(c,m,e,g,includeSession=false){
   if(!holidays){const data=await c.request('https://www.gov.uk/bank-holidays.json');if(g!==generation)return;const region=data[$('region').value];if(!region)throw new Error('Bank holidays unavailable. Baseline withheld.');holidays=new Set(region.events.map(e=>e.date));}
-  const history=await c.history(m,e.start-91*86400000,e.start);
+  const history=await c.history(m,e.start-91*86400000,includeSession?e.end:e.start);
   if(g!==generation)return;
-  return baseline(e,history,allEvents,holidays);
+  const periods=baseline(e,history,allEvents,holidays);
+  return includeSession?{slots:periods,history:history.filter(r=>r.start>=e.start&&r.end<=e.end)}:periods;
 }
 async function refresh(force=false){
   if(demo){render();return;}if(!client||busy||document.hidden||$('dashboard').hidden)return;
@@ -520,9 +545,7 @@ async function refresh(force=false){
       const t=Date.now();
       const nextPoll=isActive(t)&&meter()?.device?Math.max(retryAt,lastPoll+pollMs):Infinity;
       const nextStart=selected&&selected.start>t?selected.start:Infinity;
-      const recent=recentSession();
-      const nextRecap=recent&&recent.id===recap?.id&&!confirmed(recent)&&!recap.estimate?.complete&&
-        recap.attempts<3&&t-recent.end<recapWindow&&meter()?.device?recap.next:Infinity;
+      const nextRecap=nextRecapCheck(recentSession(),recap);
       const normalDelay=Math.min(Math.max(1000,nextPoll-t),Math.max(1000,lastSessionCheck+900000-t));
       const delay=failures&&(!live||live.fetchedAt<lastPoll)?Math.min(900000,pollMs*2**failures):normalDelay;
       if(!document.hidden)timer=setTimeout(refresh,Math.max(1000,Math.min(delay,nextStart-t,nextRecap-t)));}
