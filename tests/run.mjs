@@ -1,5 +1,5 @@
 import {demoHistory} from '../demo.mjs';
-import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,budgetSlots,durationLabel} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,durationLabel} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -13,7 +13,13 @@ test('event days and bank holidays excluded',()=>{const dates=eligibleDays(start
 test('weekend and bank holiday events use four weekend days',()=>{assert.equal(eligibleDays(Date.parse('2026-12-12T17:00Z'),[],new Set()).length,4);const d=eligibleDays(start,[],new Set(['2026-12-11']));assert.equal(d.length,4);assert(d.every(x=>[0,6].includes(new Date(x+'T12:00Z').getUTCDay())));});
 const slots=baseline(event,history,[],new Set());
 test('per-slot baseline and budget',()=>{assert(Math.abs(slots[0].kwh-.6)<1e-9);const p=progress(event,slots,[{start,kwh:.1}],start+HALF/2);assert(Math.abs(p.total-1)<1e-9);assert(Math.abs(p.expected-.3)<1e-9);assert.equal(p.used,.1);assert(Math.abs(p.budget-2000)<1e-9);});
-test('missing historical readings do not become zero',()=>{const s=baseline(event,history.slice(1),[],new Set());assert.equal(s[0].kwh,null);assert.equal(progress(event,s,[],start).total,null);});
+test('one incomplete date is skipped across both half-hours',()=>{
+  const s=baseline(event,history.slice(1),[],new Set());
+  assert.equal(s[0].samples.length,9);
+  assert.deepEqual(s[0].samples.map(x=>x.day),days.slice(1));
+  assert.deepEqual(s[1].samples.map(x=>x.day),days.slice(1));
+  assert(Math.abs(s[0].kwh-.6)<1e-9);
+});
 test('zero consumption is valid',()=>{const h=history.map(r=>({...r,kwh:0}));assert.equal(baseline(event,h,[],new Set())[0].kwh,0);});
 test('earlier savings, overruns and missing data never change the next budget',()=>{
   for(const first of [null,0,.9]){
@@ -83,7 +89,7 @@ test('no saving prompt for exhausted or unknown budgets',()=>{
 test('ended event has no remaining power budget',()=>assert.equal(progress(event,slots,[{start,kwh:.1},{start:start+HALF,kwh:.2}],event.end).budget,null));
 test('over budget clamps remaining watts at zero',()=>assert.equal(progress(event,slots,[{start,kwh:2}],start+1000).budget,0));
 test('summer slots match UK local time across DST',()=>{assert.equal(localParts(Date.parse('2026-07-01T16:00Z')).time,'17:00');assert.equal(localParts(start).time,'17:00');});
-test('duplicate history is unknown',()=>assert.equal(baseline(event,[...history,history[0]],[],new Set())[0].kwh,null));
+test('duplicate reading excludes the affected day',()=>assert.equal(baseline(event,[...history,history[0]],[],new Set())[0].available,9));
 test('non-half-hour event fails explicitly',()=>assert.throws(()=>baseline({...event,start:start+1000},history,[],new Set())));
 test('only joined TURN_DOWN events are tracked',()=>{const result=normalizeEvents({events:[],account:{joinedEvents:[{eventId:1,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_UP'},{eventId:2,startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),eventType:'TURN_DOWN'}]}});assert.equal(result.joined.length,1);assert.equal(result.joined[0].id,'2');});
 // API tests use injected transport; no customer credentials or network calls.
@@ -101,6 +107,7 @@ bookings.token='test';bookings.expires=Infinity;
 await bookings.sessions(false);await bookings.sessions(true);
 test('booking polls omit settlement fields and manual refresh requests them',()=>{
   assert(queries[0].includes('joinedEvents'));
+  assert(!queries[0].includes('events(includeDev'));
   for(const field of ['resultsStatus','energyDeltaKwh','rewardGivenInOctoPoints','rewardGivenInPence']){
     assert(!queries[0].includes(field));assert(queries[1].includes(field));
   }
@@ -265,12 +272,12 @@ test('recap scores each complete half-hour independently',()=>{
   assert.equal(estimateResult(event,[],{rows:[],through:event.end}),null);
 });
 test('a missing comparison day keeps the measured usage and sample count',()=>{
-  const incomplete=baseline(event,history.slice(1),[],new Set());
+  const incomplete=baseline(event,history.slice(12),[],new Set());
   const result=estimateResult(event,incomplete,{through:event.end,rows:[{start,kwh:.253}]});
   assert.equal(result.periods[0].used,.253);
   assert.equal(result.periods[0].target,null);
-  assert.equal(result.periods[0].available,9);
-  assert.equal(result.periods[0].required,10);
+  assert.equal(result.periods[0].available,4);
+  assert.equal(result.periods[0].required,5);
   assert.equal(result.periods[0].hit,null);
   assert.equal(result.status,null);
 });
@@ -296,13 +303,40 @@ test('excluded events extend the date search instead of reducing the sample coun
   assert.equal(picked.length,10);
   assert(picked.every(d=>!days.slice(0,6).includes(d)));
 });
-test('provisional budgets respect the four-reading minimum and leave recap inputs unchanged',()=>{
-  const sparse=baseline(event,history.slice(12),[],new Set());
-  const guided=budgetSlots(sparse);
-  assert(guided.every(p=>p.provisional&&p.available===4));
-  assert.equal(sparse[0].kwh,null);
-  assert.equal(progress(event,guided,[],start-1000).budget,1200);
-  assert.equal(budgetSlots(baseline(event,history.slice(14),[],new Set()))[0].kwh,null);
-  assert.equal(budgetSlots(slots)[0].provisional,false);
+test('working days require five valid dates and never use day 61',()=>{
+  // October readings at 17:00 BST are one hour earlier in UTC.
+  const pair=n=>[0,1].map(i=>{
+    const t=start-n*86400000+i*HALF-(n>=48?3600000:0);
+    return {start:t,end:t+HALF,kwh:.1};
+  });
+  const boundary={start:start+3*86400000,end:event.end+3*86400000};
+  const recent=[1,2,3,4].flatMap(pair);
+  assert.equal(baseline(event,recent,[],new Set())[0].kwh,null);
+  assert.equal(baseline(event,recent.concat(pair(60)),[],new Set())[0].available,5);
+  assert.equal(baseline(boundary,recent.concat(pair(58)),[],new Set())[0].kwh,null);
+});
+test('older valid days replace gaps before the ten-day cap',()=>{
+  const older=history.slice(0,2).map(r=>({...r,start:r.start-21*86400000,end:r.end-21*86400000,kwh:1}));
+  const filled=baseline(event,history.slice(1).concat(older),[],new Set());
+  assert.equal(filled[0].available,10);
+  assert(Math.abs(filled[0].kwh-.64)<1e-9);
+});
+test('non-working days rank whole-day totals and use both middle days for every slot',()=>{
+  const start=Date.parse('2026-12-12T17:00Z');
+  const dates=eligibleDays(start,[],new Set());
+  const rows=dates.flatMap((day,i)=>Array.from({length:48},(_,j)=>{
+    const t=Date.parse(day+'T00:00Z')+j*HALF;
+    return {start:t,end:t+HALF,kwh:j===34?[4,0,1,2][i]:i};
+  }));
+  const s=baseline({start,end:start+2*HALF},rows,[],new Set());
+  assert.deepEqual(s.map(p=>p.kwh),[.5,1.5]);
+  assert.equal(baseline({start,end:start+2*HALF},rows.slice(1),[],new Set())[0].kwh,null);
+  assert(!eligibleDays(Date.parse('2026-10-31T17:00Z'),[],new Set()).includes('2026-10-25'));
+});
+test('only joined sessions exclude days, including joined Power Ups',()=>{
+  const item=(i,type)=>({eventId:i,eventType:type,startAt:days[i]+'T17:00Z',endAt:days[i]+'T18:00Z'});
+  const {participated}=normalizeEvents({events:[item(0,'TURN_DOWN')],account:{joinedEvents:[item(1,'TURN_UP')]}});
+  const picked=eligibleDays(start,participated,new Set());
+  assert(picked.includes(days[0])&&!picked.includes(days[1]));
 });
 console.log(`${tests} checks passed`);

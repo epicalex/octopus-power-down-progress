@@ -122,7 +122,7 @@ document.querySelector('iframe').onload = async function () {
       return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:.3};
       });
       if(scenario==='upcoming')results.splice(8);
-      if(scenario==='missing')results.shift();
+      if(scenario==='missing')results.splice(8);
       if(scenario==='missing'||scenario==='published'){
         results.push({interval_start:iso(start),interval_end:iso(start+1800000),consumption:.15},
           {interval_start:iso(start+1800000),interval_end:iso(end),consumption:.45});
@@ -166,7 +166,7 @@ document.querySelector('iframe').onload = async function () {
       result.textContent='Retry message failed';
       return;
     }
-    if(mode==='missing'&&(!note.includes('No automatic retries')||!rows.includes('9 of 10')||!rows.includes('0.150 kWh used'))){
+    if(mode==='missing'&&(!note.includes('No automatic retries')||!rows.includes('Baseline unavailable')||!rows.includes('0.150 kWh used'))){
       result.textContent='Missing comparison day failed';
       return;
     }
@@ -186,16 +186,16 @@ document.querySelector('iframe').onload = async function () {
   get('connect').requestSubmit();
   await tick();
   if(get('countdown').textContent!=='Starts in 3 hr 42 min'||get('plan').hidden||!get('live-panel').hidden||
-      get('plan-periods').children.length!==2||!get('plan').textContent.includes('600 W')||
-      !get('plan').textContent.includes('Provisional · 4 of 10 readings')||!get('missing-days').textContent){
-    result.textContent='Upcoming provisional budget failed';
+      get('plan-periods').children.length!==2||!get('plan').textContent.includes('Unavailable')||
+      get('plan').textContent.includes('Provisional')||get('missing-days')){
+    result.textContent='Insufficient history handling failed';
     return;
   }
   scenario='complete';
   clock+=61000;
   get('refresh').click();
   await tick();
-  if(!get('plan').textContent.includes('10 of 10 readings')||get('missing-days').textContent||queries!==2){
+  if(!get('plan').textContent.includes('600 W')||get('plan').textContent.includes('readings')||queries!==2){
     result.textContent='Upcoming budget refresh failed';
     return;
   }

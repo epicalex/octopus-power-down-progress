@@ -1,10 +1,10 @@
 import {demoHistory} from './demo.mjs?v=20';
-import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=14';
-import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,budgetSlots,durationLabel} from './model.mjs?v=26';
+import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=27';
+import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,durationLabel} from './model.mjs?v=27';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
-let client=null,generation=0,busy=false,timer,failures=0,sessionTime=0,live=null,slots=[],events=[],allEvents=[],meters=[],selected=null,historyCache=null,holidays=null,demo=false,demoNow=0;
+let client=null,generation=0,busy=false,timer,failures=0,sessionTime=0,live=null,slots=[],events=[],participated=[],meters=[],selected=null,historyCache=null,holidays=null,demo=false,demoNow=0;
 const now=()=>demo?demoNow:Date.now();
 const message=s=>{$('status').textContent=s;};
 function option(select,value,text){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}
@@ -44,8 +44,6 @@ function reset(){
   $('recap-title').textContent=$('recap-date').textContent=$('recap-note').textContent='';
   $('finish-demo').hidden=true;
   $('session-details').open=false;
-  displayedHistory=null;
-  $('missing-days').replaceChildren();
   $('plan-periods').replaceChildren();
   byHour=false;
   sortKey='start';descending=true;lastSessionCheck=0;lastDevice=null;lastPoll=0;baselineFetched=0;
@@ -53,7 +51,7 @@ function reset(){
   $('results').replaceChildren();$('past').hidden=true;$('storage-note').textContent='';
   $('forget').hidden=!saved;$('refresh').disabled=false;
   $('meter-label').hidden=$('meter-help').hidden=$('event-label').hidden=true;
-  generation++;if(client)client.close();client=null;clearTimeout(timer);busy=false;failures=0;sessionTime=0;live=null;slots=[];events=[];allEvents=[];meters=[];selected=null;historyCache=null;holidays=null;demo=false;
+  generation++;if(client)client.close();client=null;clearTimeout(timer);busy=false;failures=0;sessionTime=0;live=null;slots=[];events=[];participated=[];meters=[];selected=null;historyCache=null;holidays=null;demo=false;
   $('key').value='';$('account').replaceChildren();
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent=connectLabel;
@@ -277,7 +275,7 @@ function drawRecap(){
     row.append(time(p.start)+'–'+time(p.end));
     outcome.className=p.hit===null?'':p.hit?'SUCCESS':'FAIL';
     const usage=p.used===null?'Usage missing':p.used.toFixed(3)+' kWh used';
-    const target=p.target===null?`Baseline: ${p.available} of ${p.required} readings`:`Baseline: ${p.target.toFixed(3)} kWh`;
+    const target=p.target===null?'Baseline unavailable':`Baseline: ${p.target.toFixed(3)} kWh`;
     outcome.textContent=p.hit===null?usage+' · '+target:
       Math.abs(p.target-p.used)<1e-9?'At baseline':Math.abs(p.target-p.used).toFixed(3)+' kWh '+(p.hit?'below':'above')+' baseline';
     row.append(outcome);
@@ -429,38 +427,14 @@ function renderPlan(periods){
     note.textContent=busy?'Checking your usual usage…':'Budget unavailable. Tap Refresh to retry.';
     return;
   }
-  note.textContent=periods.some(p=>p.kwh>0)?'Keep your average power below each limit.':'Not enough usage history for a positive budget.';
+  note.textContent=periods.some(p=>p.kwh>0)?'Keep your average power below each limit.':periods.some(p=>p.kwh===null)?'Too little history to estimate. Delay high-power tasks until the session ends.':'No import to reduce in these periods.';
   for(const p of periods){
     const item=document.createElement('div'),label=document.createElement('span');
-    const amount=document.createElement('strong'),detail=document.createElement('small');
+    const amount=document.createElement('strong');
     label.textContent=time(p.start)+'–'+time(p.end);
     amount.textContent=p.kwh===null?'Unavailable':Math.ceil(p.kwh*2000-1e-9).toLocaleString('en-GB')+' W';
-    if(p.provisional||p.kwh===null)item.className='incomplete';
-    detail.textContent=(p.provisional?'Provisional · ':p.kwh===null?'Need 4 or more · ':'')+
-      p.available+' of '+p.samples.length+' readings';
-    item.append(label,amount,detail);
+    item.append(label,amount);
     rows.append(item);
-  }
-}
-let displayedHistory=null;
-function showMissingDays(periods){
-  if(displayedHistory===periods)return;
-  displayedHistory=periods;
-  const box=$('missing-days');
-  box.replaceChildren();
-  const groups=new Map();
-  for(const p of periods){
-    const dates=p.samples.filter(s=>s.kwh===null).map(s=>date(Date.parse(s.day+'T12:00:00Z')));
-    if(!dates.length)continue;
-    const key=dates.join(', ');
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key).push(time(p.start)+'–'+time(p.end));
-  }
-  for(const [dates,times] of groups){
-    const line=document.createElement('p');
-    const label=times.length===periods.length?'Missing or invalid readings':times.join(', ')+' · Missing or invalid readings';
-    line.textContent=label+' for '+dates+'.';
-    box.append(line);
   }
 }
 function render(){
@@ -492,10 +466,8 @@ function render(){
   $('countdown').textContent=state==='Upcoming'?'Starts in '+durationLabel(selected.start-t):
     active?durationLabel(selected.end-t)+' left':'';
   const through=live?.through??t;
-  const guidanceSlots=budgetSlots(slots);
-  const result=progress(selected,guidanceSlots,live?live.rows:[],t,through);
+  const result=progress(selected,slots,live?live.rows:[],t,through);
   if(!active)renderPlan(result.periods);
-  showMissingDays(slots);
   const period=result.current;
   const canUse=period&&(t<=period.start||(fresh&&through>period.start&&t-through<180000&&result.used!==null));
   const ready=active&&canUse&&fresh&&retryAt<=t;
@@ -506,8 +478,6 @@ function render(){
   const warn=!!prompt||!!exhausted;
   $('live-panel').classList.toggle('warn',warn);
   $('saving-prompt').hidden=!prompt;
-  $('sample-warning').hidden=!period?.provisional;
-  if(period?.provisional)$('sample-warning').textContent=`Provisional budget · ${period.available} of ${period.samples.length} readings`;
   $('budget-period').textContent=period?time(period.start)+'–'+time(period.end):'';
   let headline='Waiting for readings', guidance='The target resets every half-hour.';
   if(exhausted){
@@ -519,7 +489,7 @@ function render(){
     guidance='Average below '+Math.ceil(result.budget).toLocaleString('en-GB')+' W until '+time(period.end)+'.';
   }else if(period&&period.kwh===null){
     headline='Target unavailable';
-    guidance='Not enough comparable readings for this half-hour.';
+    guidance='Delay high-power tasks until the session ends.';
   }
   if($('comparison').textContent!==headline)$('comparison').textContent=headline;
   $('budget-until').textContent=period?'Until '+time(period.end):'Average power';
@@ -528,25 +498,25 @@ function render(){
     $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
   }
   metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('total',result.total,'kWh',3);
-  for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh',`${s.samples.filter(x=>x.kwh!==null).length}/${s.samples.length}`]){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
+  for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh']){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=!slots.length?(busy?'Checking baseline…':'Baseline unavailable.'):
-    guidanceSlots.some(s=>s.provisional||s.kwh===null)?'Incomplete history. Provisional budgets use at least 4 readings.':
+    slots.some(s=>s.kwh===null)?'Not enough comparable days for a budget.':
+    slots[0].minimum===4?'Baseline uses the middle two of four non-working days.':
     `Estimated baseline · ${slots[0].samples.length} comparable days${active&&!fresh?' · Usage may be stale':''}`;
   drawSession(result,forecast);
-  $('baseline-key').textContent=guidanceSlots.some(s=>s.provisional)?'Provisional baseline':'Baseline';
 }
 async function loadBaseline(c,m,e,g,force){
   const cacheKey=`${m.mpan}/${m.serial}/${e.id}`;
-  if(historyCache===cacheKey&&Date.now()-baselineFetched<1800000&&!(force&&slots.some(s=>s.kwh===null)))return;
+  if(historyCache===cacheKey&&Date.now()-baselineFetched<1800000&&!force)return;
   const data=await fetchBaseline(c,m,e,g);
   if(!data||g!==generation)return;
   slots=data;historyCache=cacheKey;baselineFetched=Date.now();
 }
 async function fetchBaseline(c,m,e,g,includeSession=false){
   if(!holidays){const data=await c.request('https://www.gov.uk/bank-holidays.json');if(g!==generation)return;const region=data[$('region').value];if(!region)throw new Error('Bank holidays unavailable. Baseline withheld.');holidays=new Set(region.events.map(e=>e.date));}
-  const history=await c.history(m,e.start-91*86400000,includeSession?e.end:e.start);
+  const history=await c.history(m,e.start-61*86400000,includeSession?e.end:e.start);
   if(g!==generation)return;
-  const periods=baseline(e,history,allEvents,holidays);
+  const periods=baseline(e,history,participated,holidays);
   return includeSession?{slots:periods,history:history.filter(r=>r.start>=e.start&&r.end<=e.end)}:periods;
 }
 async function refresh(force=false){
@@ -562,7 +532,7 @@ async function refresh(force=false){
         const normalized=normalizeEvents(raw);
         sessionTime=Date.now();
         events=full?normalized.joined:updateBookings(events,normalized.joined,sessionTime);
-        allEvents=[...normalized.all,...events];
+        participated=[...normalized.participated.filter(e=>e.type!=='TURN_DOWN'),...events];
         sessionsFailed=false;
         enrolled=!!raw.account?.hasJoinedCampaign;
         populateEvents();render();
@@ -705,7 +675,7 @@ function showLiveDemo(){
   demoNow=Date.parse('2026-12-11T17:43:00Z');
   selected={id:'demo',start:Date.parse('2026-12-11T17:00:00Z'),end:Date.parse('2026-12-11T18:00:00Z'),type:'TURN_DOWN'};
   events=demoHistory().concat(selected);
-  allEvents=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
+  participated=events;meters=[{serial:'Sample meter',mpan:'Demo',device:'demo'}];
   $('meter').replaceChildren();option($('meter'),0,'Sample meter');populateEvents();
   slots=[{start:selected.start,end:selected.start+HALF,kwh:.64,samples:Array.from({length:10},()=>({kwh:.64}))},{start:selected.start+HALF,end:selected.end,kwh:.42,samples:Array.from({length:10},()=>({kwh:.42}))}];
   const readings=Array.from({length:43},(_,i)=>({

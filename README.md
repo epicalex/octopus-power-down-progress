@@ -30,7 +30,7 @@ The workflow runs calculation/API tests and publishes only the five app files. A
 ## What it does
 
 - Exchanges a key for a short-lived Kraken token; discovers active import meters.
-- Reads joined `TURN_DOWN` sessions separately from available events and Power Up events. Joining happens at Octopus; this app does not change enrolments.
+- Reads joined sessions, including Power Ups for baseline exclusions. Only Power Downs appear on the dashboard. Joining happens at Octopus; this app does not change enrolments.
 - Uses one Home Mini query per poll. During events, sums completed one-minute consumption deltas into half-hours and compares usage with the baseline at the same timestamp.
 - Converts `consumptionDelta` from Wh to kWh; keeps `demand` in W. Duplicate, null or missing buckets are unknown rather than zero.
 - Uses REST half-hour history, with pagination and origin/path checks, to calculate comparable-day baselines.
@@ -41,7 +41,7 @@ On 14 December 2026 the Octopus GraphQL rate-limit metadata (X-Kraken-Rate-Limit
 
 ## Sessions and results
 
-Between sessions, **Last Power Down** shows the most recent joined session. A confirmed result from Octopus takes precedence. For pending sessions that ended within 24 hours, the app requests the final readings for that exact window and compares complete half-hours with the estimated baseline. When rebuilding the baseline, the app uses any published consumption for the session itself. Otherwise it needs every Home Mini minute for that half-hour. It checks missing session readings up to three times per page load while visible. The recap shows the next check time. A missing historical sample blocks the affected baseline until Refresh reloads the history. The app shows how many samples were usable. Opening the page again rebuilds the recap without storing meter readings. Confirmed outcomes update on connection or Refresh.
+Between sessions, **Last Power Down** shows the most recent joined session. A confirmed result from Octopus takes precedence. For pending sessions that ended within 24 hours, the app requests the final readings for that exact window and compares complete half-hours with the estimated baseline. When rebuilding the baseline, the app uses any published consumption for the session itself. Otherwise it needs every Home Mini minute for that half-hour. It checks missing session readings up to three times per page load while visible. The recap shows the next check time. The recap uses the same comparable days as the live budget. Opening the page again rebuilds the recap without storing meter readings. Confirmed outcomes update on connection or Refresh.
 
 The demo includes 59 fictional past sessions across a year, including one pending result. It uses the same grouping and sorting as the live dashboard.
 
@@ -49,13 +49,18 @@ A single meter is selected silently. With no live or booked session, the dashboa
 
 ## Baseline decisions
 
-For weekday events: use the previous 10 eligible weekdays, excluding bank holidays and all event days returned by Octopus. For weekend or bank-holiday events: use the previous four eligible weekend days. Match half-hour slots in **Europe/London**, not the computer's timezone. Holiday region is chosen at setup; data comes from GOV.UK. All slots start with the same eligible dates. In the upcoming plan and live view, the app labels a budget provisional when it has at least four valid readings but fewer than the full sample. Four is an app heuristic. The recap still requires the complete sample for a verdict. Session breakdown lists missing or invalid dates. Missing data is never silently replaced by older dates or zero.
+[Octopus Saving Sessions terms, clauses 17–21](https://octopus.energy/Octoplus-terms-and-conditions/) specify P376 without an in-day adjustment. The app follows the BL01 comparison rules in the [NESO DFS procurement rules, pp. 34–36](https://www.neso.energy/document/376631/download#page=34) using the data available to a customer.
+
+- Search the 60 UK calendar days before the event. Exclude clock changes and days with a joined Power Down or Power Up. Account participation approximates the meter-specific event flag. The public event catalogue cannot establish participation.
+- Match half-hours in Europe/London. For working days require a single valid import reading for every period in the event window. Take the latest ten qualifying days or all available if there are five to nine. Average each half-hour across those same days.
+- For weekends and bank holidays use the latest four non-working days with complete readings. Rank by total daily import and average the two middle days for each half-hour. The holiday calendar uses the region chosen at setup.
+- Below the minimum, BL01 defaults to actual usage, which is unknown before the event. The app withholds the target and waits for Octopus to confirm the result. Octopus can use participant averages when session readings are unavailable. The app cannot access those averages.
 
 The chart shows cumulative kWh across the session. The red line starts at zero and adds the estimated baseline for each half-hour at its end. The dashed projection extends measured usage to the current half-hour’s end at the latest power reading. Each line stops at the first gap. The power budget and suggested reduction apply only to the current half-hour. While savings remain possible, the app suggests a reduction in watts if the forecast reaches or exceeds the target. The average power budget is `max(0, (slot baseline kWh − slot usage kWh) × 1000 / remaining slot hours)`. Before the event it shows the estimated average watt budget for each half-hour. The event baseline sums all slots for reference. [Octopus explains half-hour scoring](https://octopus.energy/blog/saving-sessions-faqs/).
 
 Success by day and hour uses all confirmed results loaded for the account. Each session counts once, grouped by its UK start day or start hour. The summary compares full success rates across groups with at least five confirmed sessions each. It combines ties, skips rankings for gaps under ten percentage points and leaves smaller groups in the table. These are display heuristics, not significance tests. Suggestions are general and do not infer which appliances ran. Results describe past sessions and cannot identify which half-hour earned points.
 
-Baselines are estimates, **not official Octopus settlement**. The API may not return a complete historical event list, so some event days may remain in comparisons. The app does not apply undocumented settlement adjustments, estimate Octopoints, aggregate multiple import meters, or account for export rewards. Select the import meter enrolled in Saving Sessions; the app does not verify its campaign MPAN. Non-half-hour events are rejected explicitly. Ambiguous duplicate local times around autumn DST are withheld. Source history spans 91 days.
+Baselines are estimates, **not official Octopus settlement**. The API may not return a complete historical event list, so some event days may remain in comparisons. The app does not apply undocumented settlement adjustments, estimate Octopoints, aggregate multiple import meters, or account for export rewards. Select the import meter enrolled in Saving Sessions; the app does not verify its campaign MPAN. Non-half-hour events are rejected explicitly. The history request includes an extra day to cover UK time changes. Only the 60 preceding local dates qualify.
 
 ## Home Mini detection and freshness
 

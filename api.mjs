@@ -84,7 +84,6 @@ export class Octopus {
     // joinedEvents has no date filter. Only request settlement data on demand.
     const results=includeResults?'resultsStatus energyDeltaKwh rewardGivenInOctoPoints rewardGivenInPence':'';
     const d=await this.graphql(`{savingSessions{
-      events(includeDev:false){id startAt endAt eventType}
       account(accountNumber:${q(this.account)}){
         hasJoinedCampaign
         joinedEvents{eventId startAt endAt eventType ${results}}

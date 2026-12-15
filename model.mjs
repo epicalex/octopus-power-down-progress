@@ -6,33 +6,56 @@ export function localParts(t) {
   return {day:`${p.year}-${p.month}-${p.day}`, time:`${p.hour}:${p.minute}`};
 }
 const weekend = day => [0,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
-export function eligibleDays(start, events, holidays) {
-  const day = localParts(start).day;
-  const isWeekend = weekend(day) || holidays.has(day);
-  const needed = isWeekend ? 4 : 10;
-  const excluded = new Set();
-  for (const e of events) for(let t=e.start;t<e.end;t+=HALF) excluded.add(localParts(t).day);
+const nonWorking=(day,holidays)=>weekend(day)||holidays.has(day);
+const DAY=86400000;
+function clockChange(day){
+  const midnight=Date.parse(day+'T00:00Z');
+  return localParts(midnight).time!==localParts(midnight+DAY).time;
+}
+
+// BL01 selects days with readings, not the first ten calendar candidates.
+export function eligibleDays(start,events,holidays,available=()=>true){
+  const day=localParts(start).day;
+  const off=nonWorking(day,holidays);
+  const excluded=new Set();
+  for(const e of events)for(let t=e.start;t<e.end;t+=HALF)excluded.add(localParts(t).day);
   const days=[];
-  for(let i=1; i<=90 && days.length<needed; i++) {
-    const d=new Date(Date.parse(day+'T12:00:00Z')-i*86400000).toISOString().slice(0,10);
-    if(!excluded.has(d) && (isWeekend ? weekend(d) : !weekend(d)&&!holidays.has(d))) days.push(d);
+  const noon=Date.parse(day+'T12:00Z');
+  for(let i=1;i<=60&&days.length<(off?4:10);i++){
+    const d=new Date(noon-i*DAY).toISOString().slice(0,10);
+    if(nonWorking(d,holidays)===off&&!excluded.has(d)&&!clockChange(d)&&available(d))days.push(d);
   }
   return days;
 }
-export function baseline(event, history, events, holidays) {
-  if(event.start%HALF || event.end%HALF || event.end<=event.start) throw new Error('Unsupported event times. Half-hour boundaries required.');
-  const days=eligibleDays(event.start,events,holidays), slots=[];
-  for(let t=event.start;t<event.end;t+=HALF) {
-    const time=localParts(t).time;
-    const samples=days.map(day=>{
-      const matches=history.filter(r=>localParts(r.start).day===day && localParts(r.start).time===time && r.end-r.start===HALF && num(r.kwh)!==null && r.kwh>=0);
-      // Ambiguous DST slots and duplicate rows are unknown, never double-counted.
-      return {day,kwh:matches.length===1?Number(matches[0].kwh):null};
-    });
-    const complete=samples.every(x=>x.kwh!==null);
-    slots.push({start:t,end:t+HALF,samples,kwh:complete?samples.reduce((s,x)=>s+x.kwh,0)/days.length:null});
+
+export function baseline(event,history,events,holidays){
+  if(event.start%HALF||event.end%HALF||event.end<=event.start)throw new Error('Unsupported event times. Half-hour boundaries required.');
+  const off=nonWorking(localParts(event.start).day,holidays);
+  const readings=new Map(),periods=[];
+  for(let t=event.start;t<event.end;t+=HALF)periods.push({start:t,end:t+HALF,time:localParts(t).time});
+  for(const row of history){
+    if(!Number.isFinite(row.start)||row.start%HALF||row.end-row.start!==HALF)continue;
+    const {day,time}=localParts(row.start);
+    if(!readings.has(day))readings.set(day,new Map());
+    const values=readings.get(day),value=num(row.kwh);
+    values.set(time,values.has(time)||value<0?null:value);
   }
-  return slots;
+  const total=day=>[...readings.get(day).values()].reduce((sum,v)=>sum+v,0);
+  const days=eligibleDays(event.start,events,holidays,day=>{
+    const values=readings.get(day);
+    if(!values)return false;
+    // Non-working days are ranked by whole-day volume, not each interval.
+    if(off)return values.size===48&&[...values.values()].every(Number.isFinite);
+    return periods.every(p=>Number.isFinite(values.get(p.time)));
+  });
+  const minimum=off?4:5;
+  const usable=days.length>=minimum;
+  const chosen=off&&usable?[...days].sort((a,b)=>total(a)-total(b)).slice(1,3):days;
+  return periods.map(({start,end,time})=>{
+    const samples=chosen.map(day=>({day,kwh:readings.get(day).get(time)}));
+    const kwh=usable?samples.reduce((sum,s)=>sum+s.kwh,0)/samples.length:null;
+    return {start,end,samples,kwh,minimum,available:days.length};
+  });
 }
 // Select the period by wall clock, even if the latest reading is still in the previous one.
 export function progress(event, slots, telemetry, now, through=now) {
@@ -92,7 +115,8 @@ export function savingPrompt({used,expected,budget},watts){
 export function normalizeEvents(data) {
   const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:e.resultsStatus==='FAIL'?0:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
   const valid=e=>Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start;
-  return {all:(data.events||[]).map(map).filter(valid),joined:((data.account||{}).joinedEvents||[]).map(map).filter(valid).filter(e=>e.type==='TURN_DOWN').sort((a,b)=>a.start-b.start)};
+  const participated=(data.account?.joinedEvents||[]).map(map).filter(valid);
+  return {participated,joined:participated.filter(e=>e.type==='TURN_DOWN').sort((a,b)=>a.start-b.start)};
 }
 
 const resultLabels={
@@ -194,7 +218,7 @@ export function estimateResult(event,slots,data,history=[]){
     const used=valid?[meter,mini].find(v=>v!==null&&v>=0)??null:null;
     const samples=slot.samples??[];
     return {start:slot.start,end:slot.end,used,target:slot.kwh,
-      available:samples.filter(r=>Number.isFinite(r.kwh)).length,required:samples.length,
+      available:slot.available??samples.length,required:slot.minimum??samples.length,
       hit:used!==null&&Number.isFinite(slot.kwh)?slot.kwh-used>1e-9:null};
   });
   const hits=periods.filter(p=>p.hit).length;
@@ -207,14 +231,4 @@ export function durationLabel(ms){
   const hours=Math.floor(minutes/60),remainder=minutes%60;
   if(!hours)return minutes+' min';
   return hours+' hr'+(remainder?' '+remainder+' min':'');
-}
-
-// Use incomplete history only for guidance. Keep the original slots for the recap.
-export function budgetSlots(slots){
-  return slots.map(slot=>{
-    const readings=slot.samples.filter(s=>Number.isFinite(s.kwh));
-    const provisional=slot.kwh===null&&readings.length>=4;
-    const kwh=provisional?readings.reduce((sum,s)=>sum+s.kwh,0)/readings.length:slot.kwh;
-    return {...slot,kwh,provisional,available:readings.length};
-  });
 }
