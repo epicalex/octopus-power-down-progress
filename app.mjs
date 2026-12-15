@@ -1,6 +1,6 @@
-import {demoHistory} from './demo.mjs?v=20';
-import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=27';
-import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,durationLabel} from './model.mjs?v=27';
+import {demoHistory} from './demo.mjs?v=28';
+import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=28';
+import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=28';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -56,6 +56,9 @@ function reset(){
   $('picker').hidden=true;$('account').disabled=true;$('key-entry').hidden=false;
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent=connectLabel;
   closeHelp();
+  clearAudit();
+  $('audit').open=false;
+  $('audit-session').replaceChildren();
   $('patterns').open=false;
   $('insights').replaceChildren();
   $('pattern-rows').replaceChildren();
@@ -233,6 +236,77 @@ function historyList(){
   }
 }
 $('more').onclick=()=>{expanded=!expanded;historyList();};
+// Comparisons are requested explicitly and stay in memory only.
+let auditRequest=0;
+function clearAudit(){
+  auditRequest++;
+  $('compare').disabled=false;
+  $('audit-output').hidden=true;
+  $('audit-rows').replaceChildren();
+  $('audit-status').textContent=$('audit-source').textContent='';
+}
+function auditOptions(){
+  const select=$('audit-session'),previous=select.value;
+  const past=events.filter(e=>e.end<=now()&&confirmed(e)&&(!demo||e.demoPeriods)).reverse();
+  $('audit').hidden=past.length===0;
+  select.replaceChildren();
+  for(const e of past){
+    const day=new Date(e.start).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Europe/London'});
+    option(select,e.id,day+' · '+time(e.start)+'–'+time(e.end));
+  }
+  if(past.some(e=>e.id===previous))select.value=previous;
+  if(previous!==select.value)clearAudit();
+}
+$('audit-session').onchange=clearAudit;
+$('compare').onclick=async()=>{
+  const e=events.find(item=>item.id===$('audit-session').value);
+  if(!e||!confirmed(e))return;
+  clearAudit();
+  const request=auditRequest;
+  $('compare').disabled=true;
+  $('audit-status').textContent='Comparing session totals…';
+  let estimate=recap?.id===e.id?recap.estimate:null;
+  let source='Using the estimate from this page.';
+  const baseline=e.reportedBaseline,used=e.reportedUsage;
+  try{
+    if(demo){
+      estimate={complete:true,periods:e.demoPeriods};
+      source='Example comparison · Fictional data.';
+    }else if(!estimate?.complete){
+      const result=await fetchBaseline(client,meter(),e,generation,true);
+      if(request!==auditRequest||!result)return;
+      estimate=estimateResult(e,result.slots,{rows:[],through:e.start},result.history);
+      source='Recalculated from current meter history. The original estimate may differ.';
+    }
+    const totals=sessionTotals(estimate);
+    const format=value=>Number.isFinite(value)?value.toFixed(3):'—';
+    const differences=[];
+    for(const [label,ours,theirs] of [['Baseline',totals.baseline,baseline],['Used',totals.used,used],['Saved',totals.saved,e.reportedSaved]]){
+      const row=$('audit-rows').insertRow();
+      const heading=document.createElement('th');
+      heading.scope='row';
+      heading.textContent=label;
+      row.append(heading);
+      const diff=Number.isFinite(ours)&&Number.isFinite(theirs)?Number((Number(format(ours))-Number(format(theirs))).toFixed(3)):null;
+      differences.push(diff);
+      for(const text of [format(ours),format(theirs),(diff>0?'+':'')+format(diff)])row.insertCell().textContent=text;
+    }
+    const [baseDiff,useDiff,saveDiff]=differences;
+    const summary=saveDiff===null?'Savings comparison unavailable.':saveDiff===0?'Savings match to 3 decimal places.':
+      `We estimated ${format(Math.abs(saveDiff))} kWh ${saveDiff>0?'more':'less'} saved than Octopus.`;
+    const detail=baseDiff===null||useDiff===null?'Some totals are unavailable.':
+      baseDiff===0&&useDiff===0?'Baseline and usage match to 3 decimal places.':
+      baseDiff===0?'Baseline matches. Usage differs.':useDiff===0?'Usage matches. Baseline differs.':'Both baseline and usage differ.';
+    $('audit-status').textContent=summary+' '+detail;
+    $('audit-source').textContent=source+' Import only.';
+    $('audit-output').hidden=false;
+  }catch{
+    if(request===auditRequest)$('audit-status').textContent='Couldn’t load meter history. Try again later.';
+  }finally{
+    if(request===auditRequest)$('compare').disabled=false;
+  }
+};
+
 let recap=null;
 const recapWindow=24*60*60000;
 function recentSession(){
@@ -268,7 +342,8 @@ function drawRecap(){
     title.className=estimate.status;
     title.textContent=estimate.hits===0?'Target missed':estimate.hits===estimate.periods.length?
       'Target met':`Target met in ${estimate.hits} of ${estimate.periods.length} half‑hours`;
-    note.textContent='Estimated result · Tap Refresh to check for Octopus confirmation.';
+    title.textContent='Estimate · '+title.textContent;
+    note.textContent=sessionTotals(estimate).saved.toFixed(3)+' kWh estimated savings · Tap Refresh for Octopus confirmation.';
   }
   for(const p of estimate.periods){
     const row=document.createElement('div'),outcome=document.createElement('strong');
@@ -346,6 +421,7 @@ function populateEvents(){
   if(selected)$('event').value=selected.id;
   if(selected?.id!==old){slots=[];historyCache=null;live=null;message('');}
   historyList();
+  auditOptions();
   drawRecap();
 }
 function meter(){return meters[Number($('meter').value)];}
@@ -633,7 +709,7 @@ $('connect').addEventListener('submit',async e=>{
 $('disconnect').addEventListener('click',disconnect);
 $('refresh').addEventListener('click',()=>{if(!busy)refresh(true);});
 function changed(){if(busy){message('Wait for the current refresh, then change selection.');return;}slots=[];live=null;historyCache=null;render();refresh();}
-$('meter').addEventListener('change',()=>{recap=null;drawRecap();changed()});
+$('meter').addEventListener('change',()=>{clearAudit();recap=null;drawRecap();changed()});
 $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('event').value)||null;changed();});
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.
 setInterval(()=>{

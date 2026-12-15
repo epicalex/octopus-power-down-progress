@@ -1,5 +1,5 @@
 import {demoHistory} from '../demo.mjs';
-import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,durationLabel} from '../model.mjs';
+import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
@@ -108,7 +108,7 @@ await bookings.sessions(false);await bookings.sessions(true);
 test('booking polls omit settlement fields and manual refresh requests them',()=>{
   assert(queries[0].includes('joinedEvents'));
   assert(!queries[0].includes('events(includeDev'));
-  for(const field of ['resultsStatus','energyDeltaKwh','rewardGivenInOctoPoints','rewardGivenInPence']){
+  for(const field of ['resultsStatus','baselineConsumptionDeltaKwh','consumptionDeltaKwh','energyUsedInKwh','energyDeltaKwh','rewardGivenInOctoPoints','rewardGivenInPence']){
     assert(!queries[0].includes(field));assert(queries[1].includes(field));
   }
 });
@@ -338,5 +338,18 @@ test('only joined sessions exclude days, including joined Power Ups',()=>{
   const {participated}=normalizeEvents({events:[item(0,'TURN_DOWN')],account:{joinedEvents:[item(1,'TURN_UP')]}});
   const picked=eligibleDays(start,participated,new Set());
   assert(picked.includes(days[0])&&!picked.includes(days[1]));
+});
+
+test('comparison counts only positive half-hour savings and requires complete data',()=>{
+  const periods=[{target:.5,used:.25},{target:.25,used:.5}];
+  assert.deepEqual(sessionTotals({periods,complete:true}),{baseline:.75,used:.75,saved:.25});
+  periods[1].used=null;
+  assert.deepEqual(sessionTotals({periods,complete:false}),{baseline:.75,used:null,saved:null});
+});
+test('reported totals distinguish zero from missing data',()=>{
+  const item={eventType:'TURN_DOWN',startAt:new Date(start).toISOString(),endAt:new Date(event.end).toISOString(),
+    resultsStatus:'FAIL',baselineConsumptionDeltaKwh:.45,consumptionDeltaKwh:0,energyUsedInKwh:.2};
+  const [a,b]=normalizeEvents({account:{joinedEvents:[item,{...item,consumptionDeltaKwh:null,energyDeltaKwh:0}]}}).joined;
+  assert.deepEqual([a.reportedBaseline,a.reportedUsage,a.reportedSaved,b.reportedUsage,b.reportedSaved],[.45,0,null,.2,0]);
 });
 console.log(`${tests} checks passed`);

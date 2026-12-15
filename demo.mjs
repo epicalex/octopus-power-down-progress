@@ -65,6 +65,10 @@ export function demoHistory(){
   return sessions.map(([date,minutes,resultsStatus,wh,points])=>{
     const start=Date.parse(date);
     return {id:'demo-'+date,start,end:start+minutes*60000,type:'TURN_DOWN',
+      ...(date==='2026-12-03T17:00Z'?{
+        reportedBaseline:.75,reportedUsage:.65,reportedSaved:wh/1000,
+        demoPeriods:[{target:.38,used:.21},{target:.36,used:.44}]
+      }:{}),
       resultsStatus,rewarded:wh===null?null:wh/1000,points};
   });
 }

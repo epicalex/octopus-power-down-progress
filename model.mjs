@@ -113,7 +113,7 @@ export function savingPrompt({used,expected,budget},watts){
 }
 
 export function normalizeEvents(data) {
-  const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,rewarded:e.resultsStatus==='FAIL'?0:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
+  const map=e=>({id:String(e.eventId===undefined?e.id:e.eventId),start:Date.parse(e.startAt),end:Date.parse(e.endAt),type:e.eventType,resultsStatus:e.resultsStatus,reportedSaved:num(e.energyDeltaKwh),reportedBaseline:num(e.baselineConsumptionDeltaKwh),reportedUsage:num(e.consumptionDeltaKwh)??num(e.energyUsedInKwh),rewarded:e.resultsStatus==='FAIL'?0:num(e.energyDeltaKwh),points:num(e.rewardGivenInOctoPoints),pence:num(e.rewardGivenInPence)});
   const valid=e=>Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start;
   const participated=(data.account?.joinedEvents||[]).map(map).filter(valid);
   return {participated,joined:participated.filter(e=>e.type==='TURN_DOWN').sort((a,b)=>a.start-b.start)};
@@ -231,4 +231,16 @@ export function durationLabel(ms){
   const hours=Math.floor(minutes/60),remainder=minutes%60;
   if(!hours)return minutes+' min';
   return hours+' hr'+(remainder?' '+remainder+' min':'');
+}
+
+// Octopus reports session totals. A later overrun cannot cancel earlier savings.
+export function sessionTotals(estimate){
+  const periods=estimate?.periods??[];
+  const sum=fn=>periods.length&&periods.every(p=>Number.isFinite(fn(p)))?
+    periods.reduce((total,p)=>total+fn(p),0):null;
+  return {
+    baseline:sum(p=>p.target),
+    used:sum(p=>p.used),
+    saved:estimate?.complete?sum(p=>Math.max(0,p.target-p.used)):null
+  };
 }

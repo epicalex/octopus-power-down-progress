@@ -48,6 +48,13 @@ document.querySelector('iframe').onload = async function () {
       result.textContent = 'Projection failed';
       return;
     }
+    get('audit').open=true;
+    get('compare').click();
+    const saved=get('audit-rows').rows[2]?.cells;
+    if(!saved||saved[1].textContent!=='0.170'||saved[2].textContent!=='0.177'||saved[3].textContent!=='-0.007'){
+      result.textContent='Demo comparison failed';
+      return;
+    }
     get('patterns').open = true;
     get('by-hour').click();
     if (!get('insights').textContent.includes('19:00–19:59') ||
@@ -73,7 +80,7 @@ document.querySelector('iframe').onload = async function () {
     get('finish-demo').click();
     if (get('recap').hidden || get('recap-rows').children.length !== 2 ||
         !get('recap-title').textContent.includes('1 of 2') ||
-        !get('recap-note').textContent.includes('Estimated result') ||
+        !get('recap-note').textContent.includes('estimated savings') ||
         !get('current-power').hidden || get('idle-title').textContent !== 'No Power Down booked') {
       result.textContent = 'End-of-session recap failed';
       return;
@@ -113,7 +120,9 @@ document.querySelector('iframe').onload = async function () {
     }]}});
     if(query.includes('savingSessions'))return gql({savingSessions:{events:[],account:{
       hasJoinedCampaign:true,joinedEvents:[{eventId:1,eventType:'TURN_DOWN',startAt:iso(start),
-        endAt:iso(end),resultsStatus:settled?'SUCCESS':'CALCULATING',rewardGivenInOctoPoints:settled?48:null}]
+        endAt:iso(end),baselineConsumptionDeltaKwh:settled ? 0.65 : null,
+        consumptionDeltaKwh:settled ? 0.60 : null,energyDeltaKwh:settled ? 0.20 : null,
+        resultsStatus:settled?'SUCCESS':'CALCULATING',rewardGivenInOctoPoints:settled?48:null}]
     }}});
     if(String(url).includes('bank-holidays'))return Response.json({'england-and-wales':{events:[]}});
     if(String(url).includes('consumption/')){
@@ -150,6 +159,27 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(queries!==1||get('recap-title').textContent!=='Full success'||!get('recap-note').textContent.includes('48 Octopoints')){
     result.textContent='Confirmed result failed';
+    return;
+  }
+  get('audit').open=true;
+  get('compare').click();
+  await tick();
+  if(!get('audit-source').textContent.includes('this page')||
+      get('audit-rows').rows[2]?.cells[3].textContent!=='-0.050'){
+    result.textContent='Original comparison failed';
+    return;
+  }
+  get('disconnect').click();
+  scenario='published';
+  get('key').value='sample';
+  get('connect').requestSubmit();
+  await tick();
+  get('audit').open=true;
+  get('compare').click();
+  await tick();
+  if(queries!==1||!get('audit-source').textContent.includes('Recalculated')||
+      get('audit-rows').rows[2]?.cells[1].textContent!=='0.150'){
+    result.textContent='Historical comparison failed';
     return;
   }
   settled=false;

@@ -121,3 +121,12 @@
   #plan{padding:16px}
   #plan-periods div{padding:12px}
 }
+#audit{margin:14px 0}
+.audit-controls{display:flex;gap:10px;align-items:center;margin:8px 0}
+.audit-controls select{font-size:14px;padding:8px}
+.audit-controls button{width:auto;margin:0;font-size:14px;padding:8px 12px}
+#audit table{font-variant-numeric:tabular-nums}
+#audit :is(td,th){padding:9px 2px;text-align:right}
+#audit :is(td,th):first-child{text-align:left}
+#audit-status{color:var(--text);font-weight:600}
+@media(max-width:420px){#audit table{font-size:12px}.audit-controls{display:grid;grid-template-columns:minmax(0,1fr)}.audit-controls button{width:100%}}
