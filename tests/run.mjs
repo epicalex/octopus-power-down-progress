@@ -1,7 +1,7 @@
 import {demoHistory} from '../demo.mjs';
 import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from '../model.mjs';
 import assert from 'assert';
-import {HALF,baseline,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,reconcileResults,localParts} from '../model.mjs';
+import {HALF,baseline,budgetPlan,applyBudget,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,reconcileResults,localParts} from '../model.mjs';
 import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
@@ -12,6 +12,38 @@ test('weekday baseline uses ten comparable days',()=>assert.equal(days.length,10
 test('event days and bank holidays excluded',()=>{const dates=eligibleDays(start,[{start:Date.parse('2026-12-10T12:00Z'),end:Date.parse('2026-12-10T13:00Z')}],new Set(['2026-12-09']));assert(!dates.includes('2026-12-10'));assert(!dates.includes('2026-12-09'));assert.equal(dates.length,10);});
 test('weekend and bank holiday events use four weekend days',()=>{assert.equal(eligibleDays(Date.parse('2026-12-12T17:00Z'),[],new Set()).length,4);const d=eligibleDays(start,[],new Set(['2026-12-11']));assert.equal(d.length,4);assert(d.every(x=>[0,6].includes(new Date(x+'T12:00Z').getUTCDay())));});
 const slots=baseline(event,history,[],new Set());
+const choose=(rows,old,t=start-1,joined=[])=>budgetPlan(event,baseline(event,rows,joined,new Set()),old,joined,new Set(),t).plan;
+const fiveDays=history.slice(0,10).map(row=>({...row,kwh:.8}));
+test('improve a five-day estimate but never replace ten eligible days with five',()=>{
+  const five=choose(fiveDays);
+  const ten=choose(history,five);
+  assert.equal(ten.days.length,10);
+  assert.deepEqual(choose(fiveDays,ten),ten);
+  assert.deepEqual(choose([],ten),ten);
+  assert.deepEqual(choose([...history].reverse(),ten),ten);
+});
+test('a new joined event invalidates a cached comparable day',()=>{
+  const plan=choose(history,choose(history),start-1,[history[0]]);
+  assert.equal(plan.days.length,9);
+  assert(!plan.days.includes(days[0]));
+});
+test('live progress and recap use unrounded targets from the same plan',()=>{
+  const five=choose(fiveDays);
+  const plan=choose(history,five,start);
+  assert.deepEqual(plan,five);
+  const kept=applyBudget(slots,plan);
+  assert.deepEqual(kept.map(p=>p.kwh),five.values);
+  assert.equal(progress(event,kept,[],start).total,five.values[0]+five.values[1]);
+  assert.equal(estimateResult(event,kept,{rows:[],through:start}).periods[0].target,five.values[0]);
+});
+test('a conflicting check needs a repeat, and a matching original clears the conflict',()=>{
+  const old=choose(history);
+  const revised=history.map(row=>({...row,kwh:.1}));
+  const pending=choose(revised,old);
+  assert.deepEqual(pending.values,old.values);
+  assert.deepEqual(choose(history,pending),old);
+  assert.deepEqual(choose(revised,pending),choose(revised));
+});
 test('per-slot baseline and budget',()=>{assert(Math.abs(slots[0].kwh-.6)<1e-9);const p=progress(event,slots,[{start,kwh:.1}],start+HALF/2);assert(Math.abs(p.total-1)<1e-9);assert(Math.abs(p.expected-.3)<1e-9);assert.equal(p.used,.1);assert(Math.abs(p.budget-2000)<1e-9);});
 test('one incomplete date is skipped across both half-hours',()=>{
   const s=baseline(event,history.slice(1),[],new Set());

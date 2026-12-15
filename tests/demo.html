@@ -237,6 +237,7 @@ document.querySelector('iframe').onload = async function () {
     return;
   }
   get('disconnect').click();
+  get('remember').checked=true;
   scenario='upcoming';
   clock=start-222*60000;
   get('key').value='sample';
@@ -260,8 +261,23 @@ document.querySelector('iframe').onload = async function () {
   clock+=61000;
   get('refresh').click();
   await tick();
-  if(!get('plan').textContent.includes('800 W')||get('budget-change').hidden||!get('budget-change').textContent.includes('600 W')){
+  if(!get('plan').textContent.includes('600 W')||get('budget-change').hidden||!get('budget-change').textContent.includes('second check')){
+    result.textContent='Unverified budget replaced existing estimate';
+    return;
+  }
+  clock+=61000;
+  get('refresh').click();
+  await tick();
+  if(!get('plan').textContent.includes('800 W')||get('budget-change').hidden||!get('budget-change').textContent.includes('two matching checks')){
     result.textContent='Budget change explanation failed';
+    return;
+  }
+  scenario='upcoming';
+  win.dispatchEvent(new win.PageTransitionEvent('pagehide'));
+  win.dispatchEvent(new win.PageTransitionEvent('pageshow',{persisted:true}));
+  await tick();
+  if(!get('plan').textContent.includes('800 W')||!get('budget-change').textContent.includes('10-day budget')){
+    result.textContent='Budget lost after tab restore';
     return;
   }
   result.textContent = 'PASS';

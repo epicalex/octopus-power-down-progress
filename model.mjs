@@ -56,9 +56,43 @@ export function baseline(event,history,events,holidays){
   return periods.map(({start,end,time})=>{
     const samples=chosen.map(day=>({day,kwh:readings.get(day).get(time)}));
     const kwh=usable?samples.reduce((sum,s)=>sum+s.kwh,0)/samples.length:null;
-    return {start,end,samples,kwh,minimum,available:days.length};
+    return {start,end,samples,kwh,minimum,days,available:days.length};
   });
 }
+// Store aggregate kWh at full precision. For non-working days all four dates
+// determine eligibility even though only the middle two contribute to the mean.
+export function budgetPlan(event,periods,previous,events,holidays,now){
+  const {days,minimum}=periods[0];
+  const values=periods.map(p=>p.kwh);
+  const candidate={days,values,minimum};
+  const valid=values.every(Number.isFinite);
+  const prior=previous?.values;
+  const eligible=Array.isArray(prior)&&prior.length===values.length&&
+    prior.every(v=>Number.isFinite(v)&&v>=0)&&previous.minimum===minimum&&
+    Array.isArray(previous.days)&&previous.days.length>=minimum&&
+    eligibleDays(event.start,events,holidays,d=>previous.days.includes(d)).join()===previous.days.join();
+  if(!eligible)return {plan:valid?candidate:null};
+  const same=prior.every((v,i)=>v===values[i])&&previous.days.join()===days.join();
+  if(same)return {plan:candidate};
+  const keep={days:previous.days,minimum,values:prior};
+  if(now>=event.start)return {plan:keep,reason:'Session started. Keeping the original budget.'};
+  if(days.length<previous.days.length)return {plan:keep,
+    reason:`Keeping the ${previous.days.length}-day budget. Latest check found ${days.length} comparable days.`};
+  if(days.length>previous.days.length)return {plan:candidate,
+    reason:`Budget updated from ${previous.days.length} to ${days.length} comparable days.`};
+  // A single different response at the same coverage may be transient.
+  const signature=JSON.stringify([days,values]);
+  if(previous.pending===signature)return {plan:candidate,
+    reason:previous.days.join()===days.join()?'Budget updated after two matching checks.':'Comparable days changed. Budget updated after two matching checks.'};
+  return {plan:{...keep,pending:signature},reason:'History changed. Keeping the previous budget until a second check agrees.'};
+}
+
+export function applyBudget(periods,plan){
+  if(!plan)return periods;
+  return periods.map((p,i)=>({start:p.start,end:p.end,kwh:plan.values[i],
+    minimum:plan.minimum,available:plan.days.length,days:plan.days}));
+}
+
 // Select the period by wall clock, even if the latest reading is still in the previous one.
 export function progress(event, slots, telemetry, now, through=now) {
   const total=slots.length && slots.every(x=>x.kwh!==null)?slots.reduce((s,x)=>s+x.kwh,0):null;

@@ -1,6 +1,6 @@
 import {demoHistory} from './demo.mjs?v=29';
 import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=29';
-import {HALF,baseline,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=29';
+import {HALF,baseline,budgetPlan,applyBudget,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=30';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -41,7 +41,7 @@ function scope(e){
   return {id:e.id,start:e.start,end:e.end,meter:[m.mpan,m.serial,$('region').value].join('/')};
 }
 function matchingSummary(kind,e){
-  const item=summaries[kind];
+  const item=kind==='budget'?summaries.budgets?.find(b=>sameSession(b,e)&&b.meter===scope(e).meter):summaries[kind];
   return sameSession(item,e)&&item.meter===scope(e).meter?item:null;
 }
 function forget(){
@@ -527,6 +527,7 @@ function renderPlan(periods){
     return;
   }
   note.textContent=periods.some(p=>p.kwh>0)?'Keep your average power below each limit.':periods.some(p=>p.kwh===null)?'Too little history to estimate. Delay high-power tasks until the session ends.':'No import to reduce in these periods.';
+  if(periods[0].kwh!==null)note.textContent+=' Based on '+periods[0].available+' comparable days.';
   for(const p of periods){
     const item=document.createElement('div'),label=document.createElement('span');
     const amount=document.createElement('strong');
@@ -601,7 +602,11 @@ function render(){
   $('chart-caption').textContent=!slots.length?(busy?'Checking baseline…':'Baseline unavailable.'):
     slots.some(s=>s.kwh===null)?'Not enough comparable days for a budget.':
     slots[0].minimum===4?'Baseline uses the middle two of four non-working days.':
-    `Estimated baseline · ${slots[0].samples.length} comparable days${active&&!fresh?' · Usage may be stale':''}`;
+    `Estimated baseline · ${slots[0].available??slots[0].samples.length} comparable days${active&&!fresh?' · Usage may be stale':''}`;
+  const dates=slots[0]?.days;
+  $('baseline-note').textContent=dates?.length&&slots[0].kwh!==null?
+    'Comparable days · '+dates.map(day=>date(Date.parse(day+'T12:00Z'))).join(', '):
+    'Based on similar days in the last 60 days. Octopus confirms the result.';
   drawSession(result,forecast);
 }
 async function loadBaseline(c,m,e,g,force){
@@ -609,25 +614,31 @@ async function loadBaseline(c,m,e,g,force){
   if(historyCache===cacheKey&&Date.now()-baselineFetched<1800000&&!force)return;
   const data=await fetchBaseline(c,m,e,g);
   if(!data||g!==generation)return;
-  const previous=matchingSummary('budget',e);
-  const watts=data.map(p=>p.kwh===null?null:Math.ceil(p.kwh*2000-1e-9));
+  const {plan,reason}=budgetPlan(e,data,matchingSummary('budget',e),participated,holidays,now());
   const notice=$('budget-change');
-  if(watts.every(Number.isFinite)){
-    const days=data[0].samples.map(s=>s.day).join(',');
-    if(previous&&previous.watts.join()!==watts.join()){
-      const reason=previous.days===days?'Readings changed':'Comparable days changed';
-      notice.textContent=reason+' · Previous budget '+previous.watts.map(w=>w.toLocaleString('en-GB')+' W').join(' / ')+'.';
-      notice.hidden=false;
-    }
-    saveSummary('budget',{...scope(e),days,watts});
-  }else notice.hidden=true;
-  slots=data;historyCache=cacheKey;baselineFetched=Date.now();
+  notice.textContent=reason||'';
+  notice.hidden=!reason;
+  if(plan){
+    const current={...scope(e),...plan};
+    const others=(summaries.budgets||[]).filter(b=>b.end>now()-recapWindow&&
+      !(sameSession(b,current)&&b.meter===current.meter));
+    saveSummary('budgets',[current,...others].slice(0,12));
+  }
+  slots=applyBudget(data,plan);
+  historyCache=cacheKey;baselineFetched=Date.now();
 }
 async function fetchBaseline(c,m,e,g,includeSession=false){
   if(!holidays){const data=await c.request('https://www.gov.uk/bank-holidays.json');if(g!==generation)return;const region=data[$('region').value];if(!region)throw new Error('Bank holidays unavailable. Baseline withheld.');holidays=new Set(region.events.map(e=>e.date));}
   const history=await c.history(m,e.start-61*86400000,includeSession?e.end:e.start);
   if(g!==generation)return;
-  const periods=baseline(e,history,participated,holidays);
+  let periods=baseline(e,history,participated,holidays);
+  if(includeSession){
+    const prior=matchingSummary('budget',e);
+    if(prior?.values){
+      const {plan}=budgetPlan(e,periods,prior,participated,holidays,now());
+      periods=applyBudget(periods,plan);
+    }
+  }
   return includeSession?{slots:periods,history:history.filter(r=>r.start>=e.start&&r.end<=e.end)}:periods;
 }
 async function refresh(force=false){
