@@ -308,14 +308,19 @@ document.querySelector('iframe').onload = async function () {
   }
   scenario='active';
   clock=start+5*60000;
-  get('refresh').click();
+  // Returning after the start should trigger live telemetry even when the manual
+  // Refresh button is still on its one-minute cooldown from the previous tick.
+  doc.dispatchEvent(new win.Event('visibilitychange'));
   await tick();
   if(get('decision').hidden||get('graph').hidden||get('used-key').hidden||
       get('chart').querySelectorAll('polyline').length!==2||
       !get('plan-periods').querySelector('[aria-current="time"]')||
       get('plan-heading').textContent!=='Starting limits'||!get('loading-panel').hidden||
       doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
-    result.textContent='Live graph transition failed';
+    result.textContent=['Live graph transition failed',get('decision').hidden,get('graph').hidden,get('used-key').hidden,
+      get('chart').querySelectorAll('polyline').length,get('plan-periods').textContent,get('plan-heading').textContent,
+      get('loading-panel').hidden,doc.documentElement.scrollWidth,doc.documentElement.clientWidth,get('status').textContent,
+      get('data-state').textContent,queries].join(' | ');
     return;
   }
   result.textContent = 'PASS';
