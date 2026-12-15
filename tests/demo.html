@@ -110,9 +110,11 @@ document.querySelector('iframe').onload = async function () {
   const iso=t=>new Date(t).toISOString();
   let clock=end+300000,settled=false,queries=0,scenario="complete";
   win.Date.now=()=>clock;
+  // Keep fixture JSON on the microtask queue, independent of Chrome's stream scheduling.
+  const response=data=>({ok:true,status:200,json:async()=>data});
   win.fetch=async (url,options)=>{
     const query=JSON.parse(options.body||'{}').query||'';
-    const gql=data=>Response.json({data});
+    const gql=data=>response({data});
     if(query.includes('obtainKrakenToken'))return gql({obtainKrakenToken:{token:'fixture'}});
     if(query.includes('viewer'))return gql({viewer:{accounts:[{number:'test'}]}});
     if(query.includes('electricityAgreements'))return gql({account:{electricityAgreements:[{
@@ -124,7 +126,7 @@ document.querySelector('iframe').onload = async function () {
         consumptionDeltaKwh:settled ? 0.60 : null,energyDeltaKwh:settled ? 0.20 : null,
         resultsStatus:settled?'SUCCESS':'CALCULATING',rewardGivenInOctoPoints:settled?48:null}]
     }}});
-    if(String(url).includes('bank-holidays'))return Response.json({'england-and-wales':{events:[]}});
+    if(String(url).includes('bank-holidays'))return response({'england-and-wales':{events:[]}});
     if(String(url).includes('consumption/')){
       const results=Array.from({length:40},(_,i)=>{
       const t=start-(1+Math.floor(i/2))*86400000+(i%2)*1800000;
@@ -136,7 +138,7 @@ document.querySelector('iframe').onload = async function () {
         results.push({interval_start:iso(start),interval_end:iso(start+1800000),consumption:.15},
           {interval_start:iso(start+1800000),interval_end:iso(end),consumption:.45});
       }
-      return Response.json({results});
+      return response({results});
     }
     if(query.includes('smartMeterTelemetry')&&scenario==='active'){
       queries++;
@@ -167,7 +169,8 @@ document.querySelector('iframe').onload = async function () {
   await tick();
   if(!get('loading-panel').hidden||!get('recap-note').textContent.includes('Octopus result pending')||
       !get('recap-title').textContent.includes('Tracker estimate')||!get('results').textContent.includes('Pending')){
-    result.textContent='Result source labels failed';
+    result.textContent=['Result source labels failed',get('loading-panel').hidden,get('recap-title').textContent,
+      get('recap-note').textContent,get('results').textContent,get('status').textContent,get('connect-status').textContent].join(' | ');
     return;
   }
   if(queries!==1||get('recap').hidden||!get('recap-title').textContent.includes('1 of 2')){
