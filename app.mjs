@@ -494,7 +494,10 @@ function drawSession(result,forecast){
   const note=$('forecast-note');
   note.textContent='';
   $('forecast-key').hidden=true;
-  const svg=$('chart'),width=Math.max(220,svg.clientWidth),right=width-10;
+  const svg=$('chart'),width=svg.clientWidth;
+  // Use the same gutters for the axis and the half-hour strip below it.
+  const gutters=getComputedStyle($('plan-periods'));
+  const left=parseFloat(gutters.marginLeft),right=width-parseFloat(gutters.marginRight);
   svg.replaceChildren();
   svg.setAttribute('viewBox',`0 0 ${width} 260`);
   const add=svgWriter(svg);
@@ -510,7 +513,7 @@ function drawSession(result,forecast){
   const max=tick*4;
 
   svg.setAttribute('aria-label','Session usage in kWh. Estimated baseline: '+lines.baseline.map(p=>time(p.time)+' '+p.kwh.toFixed(3)).join(', '));
-  const left=40,step=(right-left)/periods.length,y=v=>212-v/max*185;
+  const step=(right-left)/periods.length,y=v=>212-v/max*185;
   const tickEvery=Math.ceil(60/step);
   for(let i=0;i<=4;i++){
     const value=max*i/4;
@@ -571,8 +574,8 @@ function renderPlan(periods,t,forecast,exhausted){
   const statuses=periods.map(p=>active?tileStatus(p,t,forecast,exhausted):null);
   const key=periods.map((p,i)=>[p.start,p.kwh,p.available,statuses[i]].join(':')).join('|');
   if(key&&rows.childElementCount&&rows.dataset.plan===key)return;
+  const previousStart=rows.querySelector('[aria-current]')?.dataset.start;
   rows.dataset.plan=key;
-  $('plan-heading').textContent=active?'Half-hour progress':'Estimated power budget';
   rows.replaceChildren();
   const note=$('plan-note');
   if(!periods.length){
@@ -580,15 +583,21 @@ function renderPlan(periods,t,forecast,exhausted){
     return;
   }
   note.textContent=periods.some(p=>p.kwh>0)?'Keep your average power below each limit.':periods.some(p=>p.kwh===null)?'Too little history to estimate. Delay high-power tasks until the session ends.':'No import to reduce in these periods.';
-  if(periods[0].kwh!==null)note.textContent=active?'Starting limits and estimated results.':
+  if(periods[0].kwh!==null)note.textContent=active?'':
     note.textContent+' Based on '+(periods[0].available??periods[0].samples.length)+' comparable days.';
   for(const [i,p] of periods.entries()){
     const item=document.createElement('div'),label=document.createElement('span');
     const amount=document.createElement('strong');
+    label.className='period-time';
     label.textContent=time(p.start)+'–'+time(p.end);
     amount.textContent=p.kwh===null?'Unavailable':Math.ceil(p.kwh*2000-1e-9).toLocaleString('en-GB')+' W';
-    if(active&&p.start<=t&&t<p.end)item.setAttribute('aria-current','time');
+    if(active&&p.start<=t&&t<p.end){
+      item.setAttribute('aria-current','time');
+      item.dataset.start=p.start;
+    }
     item.append(label,amount);
+    item.setAttribute('role','group');
+    item.setAttribute('aria-label',label.textContent+' estimated baseline');
     if(active){
       const status=document.createElement('small');
       const [text,tone]=statuses[i];
@@ -598,6 +607,13 @@ function renderPlan(periods,t,forecast,exhausted){
     }
     rows.append(item);
   }
+  // Follow the clock once per period without fighting manual scrolling.
+  const current=rows.querySelector('[aria-current]');
+  const viewport=rows.closest('.timeline-scroll');
+  if(current&&current.dataset.start!==previousStart){
+    const tile=current.getBoundingClientRect(),box=viewport.getBoundingClientRect();
+    if(tile.left<box.left||tile.right>box.right)viewport.scrollLeft+=(tile.left+tile.right-box.left-box.right)/2;
+  }else if(!current)viewport.scrollLeft=0;
 }
 function renderProjection(result,forecast){
   // The graph accumulates across the session. Savings reset every half-hour.

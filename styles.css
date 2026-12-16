@@ -89,7 +89,7 @@
 #data-state.delayed::before{background:currentColor}
 #saving-prompt{margin-top:16px;padding:12px 14px;border-left:3px solid #ffce7a;border-radius:8px;background:#322a29;color:#ffe2ae;font-size:14px}
 #forecast-note{margin:6px 0 0;color:var(--muted)}
-.live-grid{display:grid;gap:16px;align-items:center;grid-template-columns:minmax(0,1fr)}
+.live-grid{display:grid;gap:20px;align-items:start;grid-template-columns:minmax(0,1fr)}
 #chart text{font-size:12px}
 #period-plot .chart-heading h2{font-size:17px}
 #period-plot .chart-heading span{color:var(--muted);font-size:13px}
@@ -119,17 +119,27 @@
 #recap-note{margin:14px 0 0}
 #finish-demo{margin:12px 0 0}
 @media(max-width:600px){#recap{padding:18px 14px}}
-#plan{margin-bottom:18px}
-#plan h2{margin-bottom:4px}
-#plan-note{margin:0 0 16px}
-#plan-periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(110px,45%)),1fr));gap:10px}
-#plan-periods div{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;background:var(--bg);border-radius:12px;padding:14px;font-size:14px;font-variant-numeric:tabular-nums}
-#plan-periods strong{color:var(--mint);font-size:clamp(18px,4.6vw,24px);letter-spacing:-.03em}
+#period-plot,#loading-panel{--axis-left:40px;--axis-right:10px}
+.timeline-scroll{overflow-x:auto;scrollbar-width:thin}
+.timeline{min-width:min-content}
+#graph{contain:inline-size}
+#plan-periods,.loading-periods{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(94px,1fr);margin:0 var(--axis-right) 0 var(--axis-left)}
+#plan-periods div{display:flex;flex-direction:column;align-items:center;gap:3px;margin-inline:2px;text-align:center;background:var(--bg);border-radius:10px;padding:9px 3px;font-variant-numeric:tabular-nums}
+#plan-periods strong{color:var(--text);font-size:clamp(16px,5cqw,21px);letter-spacing:-.03em}
+#plan-periods [aria-current]{box-shadow:inset 0 0 0 1px var(--mint)}
+#plan-periods small{font-size:13px;font-weight:600;line-height:1.35;color:var(--muted);text-wrap:balance}
+#plan-periods .met{color:var(--mint)}
+#plan-periods .risk{color:#ffce7a}
+#plan-periods .missed{color:var(--pink)}
+#plan-periods .period-time{font-size:12px;color:var(--muted)}
+#graph:not([hidden])+#plan .period-time{display:none}
+#graph[hidden]+#plan #plan-periods{margin:0}
+#plan-note{margin:12px 0 0;color:var(--muted)}
+#plan-note:empty,#forecast-note:empty{display:none}
 #countdown{font-size:15px;font-weight:600;color:var(--mint)}
 @media(max-width:600px){
   .event-banner{display:block;margin-bottom:16px}
   .event-banner h2{margin:10px 0 3px;font-size:20px}
-  #plan-periods div{padding:12px}
 }
 #audit{margin:14px 0}
 .audit-controls{display:flex;gap:10px;align-items:center;margin:8px 0}
@@ -142,20 +152,9 @@
 @media(max-width:420px){#audit table{font-size:12px}.audit-controls{display:grid;grid-template-columns:minmax(0,1fr)}.audit-controls button{width:100%}}
 
 #period-plot{container-type:inline-size}
-#plan-periods [aria-current]{box-shadow:inset 0 0 0 1px var(--mint)}
-#plan-periods strong{overflow-wrap:anywhere}
-#plan-periods small{grid-column:1/-1;align-self:start;font-size:13px;font-weight:600;line-height:1.35;color:var(--muted);text-wrap:balance}
-#plan-periods .met{color:var(--mint)}
-#plan-periods .risk{color:#ffce7a}
-#plan-periods .missed{color:var(--pink)}
-#plan-periods div:has(small){grid-template-rows:auto 1fr}
 @container (max-width:480px){
-  #plan-periods div:has(small){grid-template-rows:auto auto 1fr}
   #plan-periods small{font-size:12px}
-}
-@container (max-width:480px){
-  #plan-periods div{grid-template-columns:minmax(0,1fr);text-align:center;padding:10px 4px;font-size:13px}
-  #plan-periods strong{font-size:clamp(17px,6cqw,22px)}
+  #plan-periods strong{font-size:17px}
 }
 #dashboard[aria-busy=true]:has(#loading-banner:not([hidden])) .actions{display:none}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -171,20 +170,20 @@
 #loading-banner div i+i{height:23px;margin:15px 0}
 #loading-banner>i{width:min(140px,35%)}
 #loading-panel{padding:20px}
-#loading-panel>i:first-child,#loading-history i:first-child{width:min(215px,80%);height:21px}
-#loading-panel>i+i,#loading-history i+i{width:min(480px,95%);margin:10px 0 20px}
-.loading-periods{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.loading-periods i{height:70px;border-radius:12px}
-.loading-legend{margin:22px 0 40px}
+#loading-history i:first-child{width:min(215px,80%);height:21px}
+#loading-history i+i{width:min(480px,95%);margin:10px 0 20px}
+.loading-caption{width:75%;margin:14px 0 2px}
+.loading-periods i{margin-inline:2px;height:50px;border-radius:12px}
+.loading-legend{margin:0 0 38px}
 .loading-legend i{width:36%;max-width:120px}
-.loading-plot{height:260px;border-radius:10px}
+.loading-plot{height:246px;margin:0 var(--axis-right) 14px var(--axis-left);border-radius:10px}
 #loading-history .card+.card{margin-top:22px;min-height:150px}
 @media(min-width:760px){#loading-panel{padding:26px}}
 @media(max-width:600px){
   #loading-banner{display:block;margin-bottom:22px}
   #loading-banner>div{width:80%}
   #loading-banner div i+i{margin:12px 0 8px}
-  #loading-panel>i+i{height:36px}
+  .loading-caption{height:36px}
 }
 @media(max-width:360px){#loading-panel{padding:14px}}
 .loading-row{height:20px;margin:16px 0}

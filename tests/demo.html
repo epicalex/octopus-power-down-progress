@@ -43,6 +43,13 @@ document.querySelector('iframe').onload = async function () {
       result.textContent='Demo half-hour results failed '+get('plan-periods').textContent;
       return;
     }
+    const first=tiles[0].getBoundingClientRect(),second=tiles[1].getBoundingClientRect();
+    const boundary=chart.getBoundingClientRect().left+points[1].x;
+    if(first.top<chart.getBoundingClientRect().bottom-1||Math.abs((first.right+second.left)/2-boundary)>1||
+        get('plan').innerText.includes('17:30')||get('plan-note').textContent){
+      result.textContent='Half-hour strip misaligned';
+      return;
+    }
     const projection = chart.querySelector('[data-forecast]');
     const latest = usage.points[43];
     if (!projection || projection.y2.baseVal.value >= points[2].y ||
@@ -130,14 +137,15 @@ document.querySelector('iframe').onload = async function () {
     }]}});
     if(query.includes('savingSessions'))return gql({savingSessions:{events:[],account:{
       hasJoinedCampaign:true,joinedEvents:[{eventId:1,eventType:'TURN_DOWN',startAt:iso(start),
-        endAt:iso(end),baselineConsumptionDeltaKwh:settled ? 0.65 : null,
+        endAt:iso(scenario==="long"?start+7200000:end),baselineConsumptionDeltaKwh:settled ? 0.65 : null,
         consumptionDeltaKwh:settled ? 0.60 : null,energyDeltaKwh:settled ? 0.20 : null,
         resultsStatus:settled?'SUCCESS':'CALCULATING',rewardGivenInOctoPoints:settled?48:null}]
     }}});
     if(String(url).includes('bank-holidays'))return response({'england-and-wales':{events:[]}});
     if(String(url).includes('consumption/')){
-      const results=Array.from({length:40},(_,i)=>{
-      const t=start-(1+Math.floor(i/2))*86400000+(i%2)*1800000;
+      const count=scenario==='long'?4:2;
+      const results=Array.from({length:20*count},(_,i)=>{
+      const t=start-(1+Math.floor(i/count))*86400000+(i%count)*1800000;
       return {interval_start:iso(t),interval_end:iso(t+1800000),consumption:scenario==='revised' ? .4 : .3};
       });
       if(scenario==='upcoming')results.splice(8);
@@ -148,6 +156,7 @@ document.querySelector('iframe').onload = async function () {
       }
       return response({results});
     }
+    if(query.includes('smartMeterTelemetry')&&scenario==='long')return gql({recent:[]});
     if(query.includes('smartMeterTelemetry')&&scenario==='boundary'){
       const count=clock===start+30*60000?29:31;
       return gql({recent:Array.from({length:count},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?16:4,demand:240}))});
@@ -282,7 +291,7 @@ document.querySelector('iframe').onload = async function () {
   clock+=61000;
   get('refresh').click();
   await tick();
-  if(!get('plan').textContent.includes('600 W')||get('plan').textContent.includes('readings')||queries!==2){
+  if(!get('plan').textContent.includes('600 W')||get('plan-note').textContent.includes('readings')||queries!==2){
     result.textContent='Upcoming budget refresh failed';
     return;
   }
@@ -327,12 +336,12 @@ document.querySelector('iframe').onload = async function () {
   if(get('decision').hidden||get('graph').hidden||get('used-key').hidden||
       get('chart').querySelectorAll('polyline').length!==2||
       !get('plan-periods').querySelector('[aria-current="time"]')||
-      get('plan-heading').textContent!=='Half-hour progress'||
+      get('plan').innerText.includes('17:00')||
       get('plan-periods').children[0].querySelector('small')?.textContent!=='On track'||
       get('plan-periods').children[1].querySelector('small')?.textContent!=='Upcoming'||!get('loading-panel').hidden||
       doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
     result.textContent=['Live graph transition failed',get('decision').hidden,get('graph').hidden,get('used-key').hidden,
-      get('chart').querySelectorAll('polyline').length,get('plan-periods').textContent,get('plan-heading').textContent,
+      get('chart').querySelectorAll('polyline').length,get('plan-periods').textContent,get('plan').innerText,
       get('loading-panel').hidden,doc.documentElement.scrollWidth,doc.documentElement.clientWidth,get('status').textContent,
       get('data-state').textContent,queries].join(' | ');
     return;
@@ -369,6 +378,33 @@ document.querySelector('iframe').onload = async function () {
       tiles[1].querySelector('small')?.textContent!=='On track'||
       doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
     result.textContent='Completed half-hour result failed '+get('plan-periods').textContent;
+    return;
+  }
+  get('disconnect').click();
+  scenario='long';
+  clock=start-600000;
+  get('key').value='sample';
+  get('connect').requestSubmit();
+  await tick();
+  const scroller=doc.querySelector('.timeline-scroll');
+  scroller.scrollLeft=scroller.scrollWidth;
+  const boundaries=plot.querySelector('polyline')?.points;
+  if(tiles.length!==4||boundaries?.length!==5||!scroller.scrollLeft||
+     doc.documentElement.scrollWidth>doc.documentElement.clientWidth||
+     [...tiles].some((tile,i)=>{
+       const box=tile.getBoundingClientRect();
+       return box.top!==tiles[0].getBoundingClientRect().top||
+         Math.abs(box.left+box.width/2-plot.getBoundingClientRect().left-(boundaries[i].x+boundaries[i+1].x)/2)>1;
+     })){
+    result.textContent='Long session tile alignment failed';
+    return;
+  }
+  scroller.scrollLeft=0;
+  clock=start+95*60000;
+  doc.dispatchEvent(new win.Event('visibilitychange'));
+  await tick();
+  if(!tiles[3].hasAttribute('aria-current')||tiles[3].getBoundingClientRect().right>scroller.getBoundingClientRect().right+1){
+    result.textContent='Active half-hour offscreen';
     return;
   }
   result.textContent = 'PASS';
