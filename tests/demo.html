@@ -43,7 +43,9 @@ document.querySelector('iframe').onload = async function () {
         Math.abs(projection.x1.baseVal.value-latest.x)>.01 ||
         Math.abs(projection.y1.baseVal.value-latest.y)>.01 ||
         !get('comparison').textContent.includes('1,571 W') ||
-        !get('forecast-note').textContent.includes('1.206 kWh') ||
+        !get('projection-title').textContent.includes('0.445 kWh over baseline') ||
+        !get('projection-detail').textContent.includes('0.865 kWh projected this half-hour against an estimated baseline of 0.420 kWh') ||
+        get('baseline-watts').textContent!=='840 W' ||
         get('saving-prompt').hidden || !get('saving-target').textContent.includes('590 W until 18:00')) {
       result.textContent = 'Projection failed';
       return;
@@ -321,6 +323,22 @@ document.querySelector('iframe').onload = async function () {
       get('chart').querySelectorAll('polyline').length,get('plan-periods').textContent,get('plan-heading').textContent,
       get('loading-panel').hidden,doc.documentElement.scrollWidth,doc.documentElement.clientWidth,get('status').textContent,
       get('data-state').textContent,queries].join(' | ');
+    return;
+  }
+  if(get('baseline-watts').textContent!=='800 W'||get('budget').textContent!=='912 W'||
+     !get('saving-target').textContent.includes('672 W below')||
+     !get('projection-title').textContent.includes('saving 0.280 kWh')||
+     !get('projection-detail').textContent.includes('0.120 kWh projected this half-hour against an estimated baseline of 0.400 kWh')||
+     get('data-state').textContent!=='Live · Updated 17:05'){
+    result.textContent='Live metrics failed '+get('decision').textContent+' '+get('data-state').textContent;
+    return;
+  }
+  clock+=4*60000;
+  doc.dispatchEvent(new win.Event('visibilitychange'));
+  await tick();
+  if(!get('data-state').textContent.includes('Readings delayed')||!get('projection').hidden||
+     get('watts').textContent.includes('240')||get('baseline-watts').textContent!=='800 W'){
+    result.textContent='Delayed reading failed '+get('data-state').textContent;
     return;
   }
   result.textContent = 'PASS';

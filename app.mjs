@@ -108,7 +108,7 @@ function reset(){
   $('pattern-rows').replaceChildren();
   $('pattern-total').replaceChildren();
   $('success-key').hidden=true;
-  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','watts','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','baseline-watts','watts','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){
   $('setup').hidden=true;$('dashboard').hidden=false;
@@ -541,7 +541,6 @@ function drawSession(result,forecast){
     const end=x(current.end);
     add('line',{'data-forecast':'',x1:x(last.time),x2:end,y1:y(last.kwh),y2:y(projected),stroke:'#ffce7a','stroke-width':3,'stroke-dasharray':'6 5'});
     add('circle',{cx:end,cy:y(projected),r:5,fill:'#1a2038',stroke:'#ffce7a','stroke-width':2.5});
-    note.textContent=`At ${forecast.watts.toLocaleString('en-GB')} W, you’ll reach ${projected.toFixed(3)} kWh by ${time(current.end)}.`;
   }
   if(lines.usage.length>1)add('circle',{cx:x(last.time),cy:y(last.kwh),r:5,fill:'#96f7d1'});
   if(periods.some(p=>p.until>p.start&&p.used===null)){
@@ -576,6 +575,28 @@ function renderPlan(periods){
     rows.append(item);
   }
 }
+function renderProjection(result,forecast){
+  // The graph accumulates across the session. Savings reset every half-hour.
+  $('projection').hidden=!forecast;
+  if(!forecast)return;
+  const amount=Math.abs(forecast.delta).toFixed(3);
+  const title=amount==='0.000'?'Projected to finish at baseline':
+    forecast.delta<0?`Projected saving ${amount} kWh`:`Projected ${amount} kWh over baseline`;
+  $('projection-title').textContent=title;
+  $('projection-detail').textContent=`${(result.used+forecast.extra).toFixed(3)} kWh projected this half-hour against an estimated baseline of ${result.current.kwh.toFixed(3)} kWh.`;
+}
+function readingStatus(t,fresh,readingFresh){
+  const el=$('data-state');
+  const delayed=live&&(!fresh||!readingFresh||t-live.through>=180000);
+  const limited=retryAt>t;
+  let label='Waiting for Home Mini';
+  if(demo)label='Demo · Sample readings';
+  else if(limited)label='Updates paused · Retry at '+time(retryAt);
+  else if(delayed)label=live.last?'Readings delayed · Last reading '+time(Date.parse(live.last.readAt)):'No recent Home Mini reading';
+  else if(live)label='Live · Updated '+time(live.fetchedAt);
+  el.className='small '+(demo?'':limited||delayed?'delayed':live?'fresh':'');
+  if(el.textContent!==label)el.textContent=label;
+}
 function render(){
   if($('dashboard').hidden)return;
   const t=now(),fresh=live&&t-live.fetchedAt<150000;
@@ -585,9 +606,8 @@ function render(){
   if(!active)live=null;
   const last=live&&live.last,readingFresh=fresh&&last&&t-Date.parse(last.readAt)<180000;
   metric('watts',readingFresh?num(last.demand):null,'W');
-  $('reading-time').textContent=readingFresh?`Reading ${time(Date.parse(last.readAt))}`:'No recent Home Mini reading';
-  $('data-state').textContent=demo?'Demo data. No Octopus connection.':live?`Fetched ${time(live.fetchedAt)} · Updates every minute${fresh?'':' · Data stale'}`:'Waiting for telemetry';
-  if(!demo&&retryAt>t)$('data-state').textContent='Home Mini rate limit · Retry at '+time(retryAt)+(fresh?'':' · No fresh data');
+  $('reading-time').textContent=readingFresh?'Right now':'Unavailable';
+  if(active)readingStatus(t,fresh,readingFresh);
   $('breakdown').replaceChildren();
   const initial=!demo&&!sessionTime&&!sessionsFailed;
   const loadingBudget=!!selected&&!slots.length&&busy;
@@ -618,6 +638,8 @@ function render(){
   const ready=active&&canUse&&fresh&&retryAt<=t;
   const watts=readingFresh&&period&&Date.parse(last.readAt)>=period.start?num(last.demand):null;
   const forecast=ready?projectUsage(result,watts):null;
+  renderProjection(result,forecast);
+  metric('baseline-watts',Number.isFinite(period?.kwh)?Math.ceil(period.kwh*2000-1e-9):null,'W');
   const prompt=ready&&(!forecast||forecast.cut)?savingPrompt(result,watts):null;
   const exhausted=active&&canUse&&result.budget===0;
   const warn=!!prompt||!!exhausted;
@@ -638,10 +660,11 @@ function render(){
   }
   if($('comparison').textContent!==headline)$('comparison').textContent=headline;
   $('budget-until').textContent=period?'Until '+time(period.end):'Average power';
-  $('saving-target').textContent=guidance;
-  if(live?.through!=null&&t>selected.start&&retryAt<=t){
-    $('data-state').textContent+=canUse?' · Usage to '+time(through):' · Waiting for usage';
+  if(forecast&&!forecast.cut&&!exhausted){
+    const margin=Math.ceil(result.budget)-watts;
+    guidance=`You’re ${margin.toLocaleString('en-GB')} W below your remaining budget.`;
   }
+  $('saving-target').textContent=guidance;
   metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('total',result.total,'kWh',3);
   for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh']){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=!slots.length?(busy?'Checking baseline…':'Baseline unavailable.'):

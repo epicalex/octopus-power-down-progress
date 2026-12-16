@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=31"><script type="module" src="app.mjs?v=31"></script></head>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101426"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.octopus.energy https://api.backend.octopus.energy https://www.gov.uk; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Power Down · Live event tracker</title><link rel="stylesheet" href="styles.css?v=32"><script type="module" src="app.mjs?v=32"></script></head>
 <body><main><header><a class="brand" href="./" aria-label="Power Down home"><span class="mark">ϟ</span> POWER DOWN</a><span class="tag">Independent tracker</span></header>
 <section id="setup"><div class="intro"><p class="eyebrow">OCTOPUS ENERGY · HOME MINI</p><h1>Use less.<br>See your progress.</h1><p>Track your Power Down event in one place.</p></div><div class="setup-grid"><form id="connect" class="card"><h2>Connect your meter</h2><p>Requires an Octopus Home Mini.</p><div id="key-entry"><label for="key">Octopus API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste API key">
 <label class="remember"><input type="checkbox" id="remember" checked>Remember on this device</label>
@@ -22,9 +22,14 @@
 <div class="decision" id="decision">
 <h2 id="comparison" aria-live="polite"></h2>
 <p id="saving-target"></p>
-<div class="power-pair">
-<div id="current-power" hidden>Current power<strong id="watts">—</strong><small id="reading-time"></small></div>
-<div>Power budget<strong id="budget">—</strong><small id="budget-until"></small></div>
+<div class="power-metrics">
+<div id="current-power" hidden><span>Current power</span><strong id="watts">—</strong><small id="reading-time">Right now</small></div>
+<div><span>Baseline</span><strong id="baseline-watts">—</strong><small>Usual average</small></div>
+<div><span>Power budget</span><strong id="budget">—</strong><small id="budget-until"></small></div>
+</div>
+<div id="projection" hidden>
+<strong id="projection-title"></strong>
+<p id="projection-detail"></p>
 </div>
 <aside id="saving-prompt" hidden>Pause high-power appliances if safe. Check the oven, kettle, microwave or hoover.</aside>
 </div>
