@@ -549,13 +549,30 @@ function drawSession(result,forecast){
   add('text',{x:right,y:244,'text-anchor':'end'},time(selected.end));
 }
 function metric(id,value,unit,digits=0){const el=$(id);el.replaceChildren();el.append(value===null?'—':(digits?Number(value).toFixed(digits):value.toLocaleString('en-GB'))+' ');if(value!==null){const small=document.createElement('small');small.textContent=unit;el.append(small);}}
-function renderPlan(periods){
+function tileStatus(period,t,forecast,exhausted){
+  if(t<period.start)return ['Upcoming',''];
+  if(period.kwh===null)return ['Baseline unavailable',''];
+  if(t<period.end){
+    if(exhausted)return ['Limit reached','risk'];
+    if(!forecast)return ['In progress',''];
+    return forecast.cut?['Above pace','risk']:['On track','met'];
+  }
+  // A partial first half-hour can still have a valid total while the final minute is late.
+  if(period.until<period.end||!Number.isFinite(period.used))return ['Awaiting readings',''];
+  const delta=period.kwh-period.used;
+  if(Math.abs(delta)<1e-9)return ['At baseline',''];
+  const amount=Math.abs(delta).toFixed(3);
+  const value=amount==='0.000'?'<0.001':amount;
+  return delta>0?[`${value} kWh below baseline`,'met']:[`${value} kWh above baseline`,'missed'];
+}
+function renderPlan(periods,t,forecast,exhausted){
   const rows=$('plan-periods');
-  const t=now(),active=isActive(t);
-  const key=periods.map(p=>[p.start,p.kwh,p.available,p.start<=t&&t<p.end].join(':')).join('|');
+  const active=isActive(t);
+  const statuses=periods.map(p=>active?tileStatus(p,t,forecast,exhausted):null);
+  const key=periods.map((p,i)=>[p.start,p.kwh,p.available,statuses[i]].join(':')).join('|');
   if(key&&rows.childElementCount&&rows.dataset.plan===key)return;
   rows.dataset.plan=key;
-  $('plan-heading').textContent=active?'Starting limits':'Estimated power budget';
+  $('plan-heading').textContent=active?'Half-hour progress':'Estimated power budget';
   rows.replaceChildren();
   const note=$('plan-note');
   if(!periods.length){
@@ -563,15 +580,22 @@ function renderPlan(periods){
     return;
   }
   note.textContent=periods.some(p=>p.kwh>0)?'Keep your average power below each limit.':periods.some(p=>p.kwh===null)?'Too little history to estimate. Delay high-power tasks until the session ends.':'No import to reduce in these periods.';
-  if(periods[0].kwh!==null)note.textContent=active?'Original average for each half-hour.':
+  if(periods[0].kwh!==null)note.textContent=active?'Starting limits and estimated results.':
     note.textContent+' Based on '+(periods[0].available??periods[0].samples.length)+' comparable days.';
-  for(const p of periods){
+  for(const [i,p] of periods.entries()){
     const item=document.createElement('div'),label=document.createElement('span');
     const amount=document.createElement('strong');
     label.textContent=time(p.start)+'–'+time(p.end);
     amount.textContent=p.kwh===null?'Unavailable':Math.ceil(p.kwh*2000-1e-9).toLocaleString('en-GB')+' W';
     if(active&&p.start<=t&&t<p.end)item.setAttribute('aria-current','time');
     item.append(label,amount);
+    if(active){
+      const status=document.createElement('small');
+      const [text,tone]=statuses[i];
+      status.textContent=text;
+      status.className=tone;
+      item.append(status);
+    }
     rows.append(item);
   }
 }
@@ -632,7 +656,6 @@ function render(){
   if(loadingBudget)return;
   const through=live?.through??t;
   const result=progress(selected,slots,live?live.rows:[],t,through);
-  renderPlan(result.periods);
   const period=result.current;
   const canUse=period&&(t<=period.start||(fresh&&through>period.start&&t-through<180000&&result.used!==null));
   const ready=active&&canUse&&fresh&&retryAt<=t;
@@ -642,6 +665,7 @@ function render(){
   metric('baseline-watts',Number.isFinite(period?.kwh)?Math.ceil(period.kwh*2000-1e-9):null,'W');
   const prompt=ready&&(!forecast||forecast.cut)?savingPrompt(result,watts):null;
   const exhausted=active&&canUse&&result.budget===0;
+  renderPlan(result.periods,t,forecast,exhausted);
   const warn=!!prompt||!!exhausted;
   $('live-panel').classList.toggle('warn',warn);
   $('saving-prompt').hidden=!prompt;

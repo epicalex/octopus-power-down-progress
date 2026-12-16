@@ -37,6 +37,12 @@ document.querySelector('iframe').onload = async function () {
       result.textContent = 'Session chart failed';
       return;
     }
+    const tiles=get('plan-periods').children;
+    if(tiles[0].querySelector('small')?.textContent!=='0.299 kWh below baseline'||
+        tiles[1].querySelector('small')?.textContent!=='Above pace'){
+      result.textContent='Demo half-hour results failed '+get('plan-periods').textContent;
+      return;
+    }
     const projection = chart.querySelector('[data-forecast]');
     const latest = usage.points[43];
     if (!projection || projection.y2.baseVal.value >= points[2].y ||
@@ -141,6 +147,10 @@ document.querySelector('iframe').onload = async function () {
           {interval_start:iso(start+1800000),interval_end:iso(end),consumption:.45});
       }
       return response({results});
+    }
+    if(query.includes('smartMeterTelemetry')&&scenario==='boundary'){
+      const count=clock===start+30*60000?29:31;
+      return gql({recent:Array.from({length:count},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?16:4,demand:240}))});
     }
     if(query.includes('smartMeterTelemetry')&&scenario==='active'){
       queries++;
@@ -317,7 +327,9 @@ document.querySelector('iframe').onload = async function () {
   if(get('decision').hidden||get('graph').hidden||get('used-key').hidden||
       get('chart').querySelectorAll('polyline').length!==2||
       !get('plan-periods').querySelector('[aria-current="time"]')||
-      get('plan-heading').textContent!=='Starting limits'||!get('loading-panel').hidden||
+      get('plan-heading').textContent!=='Half-hour progress'||
+      get('plan-periods').children[0].querySelector('small')?.textContent!=='On track'||
+      get('plan-periods').children[1].querySelector('small')?.textContent!=='Upcoming'||!get('loading-panel').hidden||
       doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
     result.textContent=['Live graph transition failed',get('decision').hidden,get('graph').hidden,get('used-key').hidden,
       get('chart').querySelectorAll('polyline').length,get('plan-periods').textContent,get('plan-heading').textContent,
@@ -339,6 +351,24 @@ document.querySelector('iframe').onload = async function () {
   if(!get('data-state').textContent.includes('Readings delayed')||!get('projection').hidden||
      get('watts').textContent.includes('240')||get('baseline-watts').textContent!=='800 W'){
     result.textContent='Delayed reading failed '+get('data-state').textContent;
+    return;
+  }
+  scenario='boundary';
+  clock=start+30*60000;
+  doc.dispatchEvent(new win.Event('visibilitychange'));
+  await tick();
+  const tiles=get('plan-periods').children;
+  if(tiles[0].querySelector('small')?.textContent!=='Awaiting readings'||!tiles[1].hasAttribute('aria-current')){
+    result.textContent='Incomplete half-hour was scored '+get('plan-periods').textContent;
+    return;
+  }
+  clock+=61000;
+  doc.dispatchEvent(new win.Event('visibilitychange'));
+  await tick();
+  if(tiles[0].querySelector('small')?.textContent!=='0.080 kWh above baseline'||
+      tiles[1].querySelector('small')?.textContent!=='On track'||
+      doc.documentElement.scrollWidth>doc.documentElement.clientWidth){
+    result.textContent='Completed half-hour result failed '+get('plan-periods').textContent;
     return;
   }
   result.textContent = 'PASS';
