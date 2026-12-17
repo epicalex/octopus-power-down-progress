@@ -1,5 +1,5 @@
 import {demoHistory} from './demo.mjs?v=29';
-import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=35';
+import {Octopus,RateLimitError,minuteUsage,diagnosticValue} from './api.mjs?v=37';
 import {HALF,baseline,budgetPlan,applyBudget,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=35';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
@@ -101,6 +101,9 @@ function reset(){
   $('key').disabled=false;$('connect-status').textContent='';$('connect-button').textContent=connectLabel;
   closeHelp();
   clearAudit();
+  clearDiagnostics();
+  $('diagnostics').open=false;
+  $('diagnostic-session').replaceChildren();
   $('audit').open=false;
   $('audit-session').replaceChildren();
   $('patterns').open=false;
@@ -290,18 +293,85 @@ function clearAudit(){
   $('audit-rows').replaceChildren();
   $('audit-status').textContent=$('audit-source').textContent='';
 }
-function auditOptions(){
-  const select=$('audit-session'),previous=select.value;
-  const past=events.filter(e=>e.end<=now()&&confirmed(e)&&(!demo||e.demoPeriods)).reverse();
-  $('audit').hidden=past.length===0;
+function sessionOptions(select,past,clear){
+  const previous=select.value;
   select.replaceChildren();
   for(const e of past){
     const day=new Date(e.start).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Europe/London'});
     option(select,e.id,day+' · '+time(e.start)+'–'+time(e.end));
   }
   if(past.some(e=>e.id===previous))select.value=previous;
-  if(previous!==select.value)clearAudit();
+  if(previous!==select.value)clear();
 }
+function auditOptions(){
+  const past=events.filter(e=>e.end<=now()).reverse();
+  const settled=past.filter(e=>confirmed(e)&&(!demo||e.demoPeriods));
+  $('audit').hidden=!settled.length;
+  sessionOptions($('audit-session'),settled,clearAudit);
+  $('diagnostics').hidden=demo||!past.length;
+  sessionOptions($('diagnostic-session'),demo?[]:past,clearDiagnostics);
+}
+
+let diagnosticRequest=0;
+function clearDiagnostics(){
+  diagnosticRequest++;
+  $('diagnose').disabled=false;
+  $('diagnostic-status').textContent='';
+  $('diagnostic-output').replaceChildren();
+}
+$('diagnostic-session').onchange=clearDiagnostics;
+$('diagnose').onclick=async()=>{
+  const e=events.find(item=>item.id===$('diagnostic-session').value);
+  const c=client,m=meter();
+  if(!e||!c||!m||demo||e.end>now())return;
+  clearDiagnostics();
+  const request=diagnosticRequest;
+  const status=$('diagnostic-status'),output=$('diagnostic-output');
+  $('diagnose').disabled=true;
+  status.textContent='Checking readings…';
+  let limited=false;
+  async function read(fn){
+    if(request!==diagnosticRequest||limited)return 'Skipped';
+    try{return await fn();}
+    catch(error){
+      if(error instanceof RateLimitError){limited=true;return 'Rate limited';}
+      return 'Request failed';
+    }
+  }
+  try{
+    const original=await read(()=>c.history(m,e.start,e.end));
+    const extended=await read(()=>c.history(m,e.start,e.end+HALF));
+    const sources=[['Meter','meter',{original,extended}]];
+    for(const [label,key,group] of [['Mini · 30 min','half','HALF_HOURLY'],['Mini · 1 min','minutes','ONE_MINUTE']]){
+      const data=!m.device?'No device':cooldown()>now()?'On cooldown':
+        await read(()=>c.diagnosticTelemetry(m,e.start,e.end,group));
+      sources.push([label,key,typeof data==='string'?{original:data,extended:data}:data]);
+    }
+    if(request!==diagnosticRequest)return;
+    for(let start=e.start;start<=e.end;start+=HALF){
+      const table=document.createElement('table');
+      table.createCaption().textContent=time(start)+'–'+time(start+HALF)+(start===e.end?' · After session':'');
+      const head=table.createTHead().insertRow();
+      for(const label of ['Source','To '+time(e.end),'To '+time(e.end+HALF)]){
+        const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);
+      }
+      const body=table.createTBody();
+      for(const [label,key,data] of sources){
+        const row=body.insertRow(),th=document.createElement('th');
+        th.scope='row';th.textContent=label;row.append(th);
+        for(const window of ['original','extended']){
+          const value=diagnosticValue(key,data[window],start,time);
+          const outside=start===e.end&&window==='original';
+          row.insertCell().textContent=outside&&['No record','0/30 · No records'].includes(value)?'Outside query':value;
+        }
+      }
+      output.append(table);
+    }
+    status.textContent=limited?'Rate limited. Try again later.':'UK time · Mini readings grouped by timestamp.';
+  }finally{
+    if(request===diagnosticRequest)$('diagnose').disabled=false;
+  }
+};
 $('audit-session').onchange=clearAudit;
 $('compare').onclick=async()=>{
   const e=events.find(item=>item.id===$('audit-session').value);
@@ -907,7 +977,7 @@ $('connect').addEventListener('submit',async e=>{
 $('disconnect').addEventListener('click',disconnect);
 $('refresh').addEventListener('click',()=>{if(!busy)refresh(true);});
 function changed(){$('budget-change').hidden=true;if(busy){message('Wait for the current refresh, then change selection.');return;}slots=[];live=null;historyCache=null;render();refresh();}
-$('meter').addEventListener('change',()=>{clearAudit();recap=null;drawRecap();changed()});
+$('meter').addEventListener('change',()=>{clearDiagnostics();clearAudit();recap=null;drawRecap();changed()});
 $('event').addEventListener('change',()=>{selected=events.find(e=>e.id===$('event').value)||null;changed();});
 // Selectors are disabled while fetching to avoid mixing readings across meters/events.
 setInterval(()=>{

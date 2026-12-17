@@ -146,6 +146,8 @@ document.querySelector('iframe').onload = async function () {
     if(String(url).includes('bank-holidays'))return response({'england-and-wales':{events:[]}});
     if(String(url).includes('consumption/')){
       const params=new URL(url).searchParams;
+      if(scenario==='diagnose')return response({results:params.get('period_to')===iso(end+1800000)?
+        [{interval_start:iso(end-1800000),interval_end:iso(end),consumption:.15}]:[]});
       if(params.get('period_from')===iso(start)&&params.get('period_to')===iso(end))sessionChecks++;
       const count=scenario==='long'?4:2;
       const results=Array.from({length:20*count},(_,i)=>{
@@ -159,6 +161,11 @@ document.querySelector('iframe').onload = async function () {
           {interval_start:iso(start+1800000),interval_end:iso(end),consumption:.45});
       }
       return response({results});
+    }
+    if(query.includes('original:smartMeterTelemetry')&&query.includes(iso(end+1800000))){
+      const half=query.includes('HALF_HOURLY');
+      const rows=Array.from({length:half?3:90},(_,i)=>({readAt:iso(start+i*(half?1800000:60000)),consumptionDelta:half?150:5}));
+      return gql({original:rows.slice(0,half?2:59),extended:rows});
     }
     if(query.includes('smartMeterTelemetry')&&scenario==='long')return gql({recent:[]});
     if(query.includes('smartMeterTelemetry')&&scenario==='boundary'){
@@ -202,6 +209,20 @@ document.querySelector('iframe').onload = async function () {
     result.textContent='Return after session failed';
     return;
   }
+  scenario='diagnose';
+  get('diagnostics').open=true;
+  get('diagnose').click();
+  await tick();
+  const tables=get('diagnostic-output').querySelectorAll('table');
+  if(get('diagnostics').hidden||tables.length!==3||tables[1].rows[1].cells[1].textContent!=='No record'||
+     tables[1].rows[1].cells[2].textContent!=='0.150 kWh'||tables[1].rows[2].cells[1].textContent!=='0.150 kWh'||
+     !tables[1].rows[3].cells[1].textContent.includes('29/30')||tables[1].rows[3].cells[2].textContent!=='30/30 · 0.150 kWh'||
+     tables[2].rows[3].cells[1].textContent!=='Outside query'){
+    result.textContent='Diagnostic comparison failed '+get('diagnostic-output').textContent;
+    return;
+  }
+  get('diagnostics').open=false;
+  scenario='complete';
   settled=true;
   clock+=61000;
   get('refresh').click();

@@ -2,7 +2,7 @@ import {demoHistory} from '../demo.mjs';
 import {historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from '../model.mjs';
 import assert from 'assert';
 import {HALF,baseline,budgetPlan,applyBudget,eligibleDays,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,reconcileResults,localParts} from '../model.mjs';
-import {Octopus,MAIN,BACK,RateLimitError,minuteUsage} from '../api.mjs';
+import {Octopus,MAIN,BACK,RateLimitError,minuteUsage,diagnosticValue} from '../api.mjs';
 let tests=0;
 function test(name,fn){fn();tests++;console.log('PASS '+name);}
 const start=Date.parse('2026-12-11T17:00:00Z'),event={start,end:start+2*HALF};
@@ -412,5 +412,20 @@ test('reported totals distinguish zero from missing data',()=>{
     resultsStatus:'FAIL',baselineConsumptionDeltaKwh:.45,consumptionDeltaKwh:0,energyUsedInKwh:.2};
   const [a,b]=normalizeEvents({account:{joinedEvents:[item,{...item,consumptionDeltaKwh:null,energyDeltaKwh:0}]}}).joined;
   assert.deepEqual([a.reportedBaseline,a.reportedUsage,a.reportedSaved,b.reportedUsage,b.reportedSaved],[.45,0,null,.2,0]);
+});
+test('Diagnostics distinguish zero, duplicate and conflicting readings',()=>{
+  const row={start,end:start+HALF,kwh:0};
+  assert.equal(diagnosticValue('meter',[row],start),'0.000 kWh');
+  assert.equal(diagnosticValue('meter',[row,row],start),'2 records · 0.000 kWh, 0.000 kWh');
+  assert.equal(diagnosticValue('meter',[row,{...row,kwh:.2}],start),'2 records · 0.000 kWh, 0.200 kWh');
+  assert.equal(diagnosticValue('half',[{readAt:new Date(start).toISOString(),consumptionDelta:123}],start),'0.123 kWh');
+});
+test('Diagnostics count usable minutes and identify gaps',()=>{
+  const rows=Array.from({length:30},(_,i)=>({readAt:new Date(start+i*60000).toISOString(),consumptionDelta:5}));
+  const check=r=>diagnosticValue('minutes',r,start,t=>new Date(t).toISOString().slice(11,16));
+  assert.equal(check(rows),'30/30 · 0.150 kWh');
+  assert.equal(check(rows.slice(0,29)),'29/30 · Missing 17:29');
+  assert.equal(check([...rows,rows[14]]),'29/30 · Duplicate 17:14');
+  assert.equal(check(rows.filter((_,i)=>i!==7)),'29/30 · Missing 17:07');
 });
 console.log(`${tests} checks passed`);

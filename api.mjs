@@ -102,6 +102,11 @@ export class Octopus {
     const usage=minuteUsage(recent,start,end);
     return {...usage,last,fetchedAt:Date.now()};
   }
+  async diagnosticTelemetry(meter,start,end,group){
+    if(!['ONE_MINUTE','HALF_HOURLY'].includes(group))throw new Error('Unknown grouping.');
+    const field=until=>`smartMeterTelemetry(deviceId:${q(meter.device)},grouping:${group},start:${q(new Date(start).toISOString())},end:${q(new Date(until).toISOString())}){readAt consumptionDelta}`;
+    return this.graphql(`{original:${field(end)} extended:${field(end+HALF)}}`);
+  }
   async history(meter,start,end){
     const root=`https://api.octopus.energy/v1/electricity-meter-points/${encodeURIComponent(meter.mpan)}/meters/${encodeURIComponent(meter.serial)}/consumption/`;
     let url=root+'?'+new URLSearchParams({period_from:new Date(start).toISOString(),period_to:new Date(end).toISOString(),page_size:'3500',order_by:'period'}), rows=[], expected=null;
@@ -156,4 +161,45 @@ export function minuteUsage(readings,start,end){
     rows.push({start:slot,kwh:wh===null?null:wh/1000,trace:wh===null?[]:trace});
   }
   return {rows,through,minuteCounts};
+}
+
+// Diagnostics use the same timestamps and validity rules as minuteUsage.
+// Keep duplicate and invalid records visible instead of picking a winner.
+export function diagnosticValue(source,rows,start,formatTime){
+  if(!Array.isArray(rows))return rows||'Unavailable';
+  rows=rows.filter(Boolean);
+  const end=start+HALF;
+  const energy=v=>v.toFixed(3)+' kWh';
+  if(source==='minutes'){
+    const values=new Map();
+    for(const row of rows){
+      const t=Date.parse(row.readAt);
+      if(t>=start&&t<end){
+        if(!values.has(t))values.set(t,[]);
+        values.get(t).push(num(row.consumptionDelta));
+      }
+    }
+    const issues=[];
+    const usage=minuteUsage(rows,start,end);
+    const count=usage.minuteCounts.get(start);
+    if(!values.size)return '0/30 · No records';
+    for(let t=start;t<end;t+=60000){
+      const v=values.get(t);
+      if(!v)issues.push('Missing '+formatTime(t));
+      else if(v.length>1)issues.push('Duplicate '+formatTime(t));
+      else if(v[0]===null||v[0]<0)issues.push('Invalid '+formatTime(t));
+    }
+    const detail=issues.length?issues.slice(0,3).join(', ')+(issues.length>3?' …':''):energy(usage.rows[0].kwh);
+    return count+'/30 · '+detail;
+  }
+  const rest=source==='meter';
+  const matches=rows.filter(r=>(rest?r.start:Date.parse(r.readAt))===start);
+  if(!matches.length)return 'No record';
+  const values=matches.map(r=>{
+    if(rest&&r.end!==end)return Number.isFinite(r.end)?'Ends '+formatTime(r.end):'Invalid end';
+    const v=num(rest?r.kwh:r.consumptionDelta);
+    return v===null||v<0?'Invalid':energy(rest?v:v/1000);
+  });
+  if(values.length===1)return values[0];
+  return values.length+' records · '+values.join(', ');
 }

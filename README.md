@@ -106,3 +106,7 @@ References:
 - [Octopus comparable-day explanation](https://octopus.energy/help-and-faqs/articles/successful-power-down-session-weekend-happy-hours/)
 - [Home Assistant API implementation](https://github.com/BottlecapDave/HomeAssistant-OctopusEnergy/blob/2846b2847b043f65192ce4786ca94fdc65eea8cf/custom_components/octopus_energy/api_client/__init__.py)
 - [GOV.UK bank holidays](https://www.gov.uk/bank-holidays.json)
+
+## Reading diagnostics
+
+Under Past Power Downs, choose Reading diagnostics, select a completed session and press Check readings. This compares meter consumption, half-hour Home Mini readings and one-minute Home Mini readings for two windows starting at the session start. The second window extends 30 minutes past the end. Mini readings are grouped by their timestamps in UK time. The check runs on demand and never changes savings or official results.
