@@ -59,6 +59,8 @@ document.querySelector('iframe').onload = async function () {
         !get('projection-title').textContent.includes('0.445 kWh over baseline') ||
         !get('projection-detail').textContent.includes('0.865 kWh projected this half-hour against an estimated baseline of 0.420 kWh') ||
         get('baseline-watts').textContent!=='840 W' ||
+        get('budget-pair').hidden||get('watts').textContent!=='2,160'||
+        get('budget-pair').textContent!=='of 590 W'||
         get('saving-prompt').hidden || !get('saving-target').textContent.includes('590 W until 18:00')) {
       result.textContent = 'Projection failed';
       return;
@@ -366,6 +368,8 @@ document.querySelector('iframe').onload = async function () {
     return;
   }
   if(get('baseline-watts').textContent!=='800 W'||get('budget').textContent!=='912 W'||
+     get('budget-pair').hidden||get('watts').textContent!=='240'||
+     get('budget-until').textContent!=='Budget until 17:30'||
      !get('saving-target').textContent.includes('672 W below')||
      !get('projection-title').textContent.includes('saving 0.280 kWh')||
      !get('projection-detail').textContent.includes('0.120 kWh projected this half-hour against an estimated baseline of 0.400 kWh')||
@@ -377,7 +381,7 @@ document.querySelector('iframe').onload = async function () {
   doc.dispatchEvent(new win.Event('visibilitychange'));
   await tick();
   if(!get('data-state').textContent.includes('Readings delayed')||!get('projection').hidden||
-     get('watts').textContent.includes('240')||get('baseline-watts').textContent!=='800 W'){
+     !get('budget-pair').hidden||get('watts').textContent.includes('240')||get('baseline-watts').textContent!=='800 W'){
     result.textContent='Delayed reading failed '+get('data-state').textContent;
     return;
   }

@@ -108,7 +108,7 @@ function reset(){
   $('pattern-rows').replaceChildren();
   $('pattern-total').replaceChildren();
   $('success-key').hidden=true;
-  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','baseline-watts','watts','total'].forEach(id=>metric(id,null,''));['event-time','reading-time','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
+  ['meter','event','breakdown','chart','saved-total','success-title','success-bar','share-SUCCESS','share-PARTIAL_SUCCESS','share-FAIL'].forEach(id=>$(id).replaceChildren());['budget','baseline-watts','watts','total'].forEach(id=>metric(id,null,''));['event-time','budget-until','comparison','data-state','chart-caption','countdown'].forEach(id=>$(id).textContent='');$('setup').hidden=false;$('dashboard').hidden=true;$('connect-button').disabled=false;message('');
 }
 function showDashboard(){
   $('setup').hidden=true;$('dashboard').hidden=false;
@@ -633,6 +633,17 @@ function renderPlan(periods,t,forecast,exhausted){
     if(tile.left<box.left||tile.right>box.right)viewport.scrollLeft+=(tile.left+tile.right-box.left-box.right)/2;
   }else if(!current)viewport.scrollLeft=0;
 }
+function renderPower(watts,budget,end){
+  const paired=watts!==null&&watts>=0&&budget>0;
+  const budgetOnly=watts===null&&budget!==null;
+  $('power-label').textContent=budgetOnly?'Power budget':'Current power';
+  $('budget-pair').hidden=!paired;
+  if(paired)$('watts').textContent=watts.toLocaleString('en-GB');
+  else metric('watts',budgetOnly?budget:watts,'W');
+  metric('budget',paired?budget:null,'W');
+  $('budget-until').textContent=budget===null?'Budget unavailable':
+    budget===0?'No budget left':(paired?'Budget until ':'Until ')+time(end);
+}
 function renderProjection(result,forecast){
   // The graph accumulates across the session. Savings reset every half-hour.
   $('projection').hidden=!forecast;
@@ -663,8 +674,6 @@ function render(){
   $('current-power').hidden=$('data-state').hidden=!active;
   if(!active)live=null;
   const last=live&&live.last,readingFresh=fresh&&last&&t-Date.parse(last.readAt)<180000;
-  metric('watts',readingFresh?num(last.demand):null,'W');
-  $('reading-time').textContent=readingFresh?'Right now':'Unavailable';
   if(active)readingStatus(t,fresh,readingFresh);
   $('breakdown').replaceChildren();
   const initial=!demo&&!sessionTime&&!sessionsFailed;
@@ -717,13 +726,13 @@ function render(){
     guidance='Delay high-power tasks until the session ends.';
   }
   if($('comparison').textContent!==headline)$('comparison').textContent=headline;
-  $('budget-until').textContent=period?'Until '+time(period.end):'Average power';
+  renderPower(watts,canUse&&result.budget!==null?Math.ceil(result.budget):null,period?.end);
   if(forecast&&!forecast.cut&&!exhausted){
     const margin=Math.ceil(result.budget)-watts;
     guidance=`You’re ${margin.toLocaleString('en-GB')} W below your remaining budget.`;
   }
   $('saving-target').textContent=guidance;
-  metric('budget',canUse&&result.budget!==null?Math.ceil(result.budget):null,'W');metric('total',result.total,'kWh',3);
+  metric('total',result.total,'kWh',3);
   for(const s of result.periods){const tr=document.createElement('tr');const used=s.used;for(const text of [`${time(s.start)}–${time(s.end)}`,s.kwh===null?'Missing':s.kwh.toFixed(3)+' kWh',s.start>=t?'—':used===null?'Missing':used.toFixed(3)+' kWh']){const td=document.createElement('td');td.textContent=text;tr.append(td);} $('breakdown').append(tr);}
   $('chart-caption').textContent=!slots.length?(busy?'Checking baseline…':'Baseline unavailable.'):
     slots.some(s=>s.kwh===null)?'Not enough comparable days for a budget.':
