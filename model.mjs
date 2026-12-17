@@ -99,9 +99,10 @@ export function progress(event, slots, telemetry, now, through=now) {
   const periods=slots.map(slot=>{
     const rows=telemetry.filter(x=>x.start===slot.start);
     const kwh=rows.length===1?num(rows[0].kwh):null;
-    const until=Math.min(through,now,slot.end);
+    const halfHourly=rows.length===1&&rows[0].halfHourly===true;
+    const until=Math.min(halfHourly?slot.end:through,now,slot.end);
     const used=until>slot.start && kwh!==null && kwh>=0?kwh:null;
-    return {...slot,used,trace:used===null?[]:rows[0].trace??[0,used],until};
+    return {...slot,used,halfHourly,trace:used===null?[]:rows[0].trace??[0,used],until};
   });
   const at=Math.max(event.start,now);
   const current=periods.find(s=>s.start<=at && at<s.end);
@@ -266,11 +267,12 @@ export function estimateResult(event,slots,data,history=[]){
     const recorded=history.filter(r=>r.start===slot.start&&r.end===slot.end);
     const meter=recorded.length===1?num(recorded[0].kwh):null;
     const rows=data.rows.filter(row=>row.start===slot.start);
-    const mini=rows.length===1&&data.through>=slot.end?num(rows[0].kwh):null;
+    const halfHourly=rows.length===1&&rows[0].halfHourly===true;
+    const mini=rows.length===1&&(halfHourly||data.through>=slot.end)?num(rows[0].kwh):null;
     const valid=slot.start===event.start+i*HALF&&slot.end===slot.start+HALF;
     const used=valid?[meter,mini].find(v=>v!==null&&v>=0)??null:null;
     const samples=slot.samples??[];
-    return {start:slot.start,end:slot.end,used,target:slot.kwh,minuteCount:data.minuteCounts?.get(slot.start),
+    return {start:slot.start,end:slot.end,used,halfHourly:halfHourly&&used!==null&&(meter===null||meter<0),target:slot.kwh,minuteCount:data.minuteCounts?.get(slot.start),
       available:slot.available??samples.length,required:slot.minimum??samples.length,
       hit:used!==null&&Number.isFinite(slot.kwh)?slot.kwh-used>1e-9:null};
   });

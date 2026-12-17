@@ -167,6 +167,8 @@ document.querySelector('iframe').onload = async function () {
       const rows=Array.from({length:half?3:90},(_,i)=>({readAt:iso(start+i*(half?1800000:60000)),consumptionDelta:half?150:5}));
       return gql({original:rows.slice(0,half?2:59),extended:rows});
     }
+    if(query.includes('grouping:HALF_HOURLY'))return gql({buckets:scenario==='fallback'?
+      [{readAt:iso(start+1800000),consumptionDelta:116}]:[]});
     if(query.includes('smartMeterTelemetry')&&scenario==='long')return gql({recent:[]});
     if(query.includes('smartMeterTelemetry')&&scenario==='boundary'){
       const count=clock===start+30*60000?29:31;
@@ -178,7 +180,7 @@ document.querySelector('iframe').onload = async function () {
     }
     if(query.includes('smartMeterTelemetry')&&query.includes(iso(end))){
       queries++;
-      return gql({recent:Array.from({length:scenario==='late'?59:60},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?5:15}))});
+      return gql({recent:Array.from({length:['late','fallback'].includes(scenario)?59:60},(_,i)=>({readAt:iso(start+i*60000),consumptionDelta:i<30?5:15}))});
     }
     throw new Error('Unexpected test request');
   };
@@ -463,6 +465,24 @@ document.querySelector('iframe').onload = async function () {
   }
   get('diagnostics').open=false;
   scenario='complete';
+  get('disconnect').click();
+  scenario='fallback';
+  get('key').value='sample';
+  get('connect').requestSubmit();
+  await tick();
+  if(!get('recap-rows').textContent.includes('0.184 kWh below baseline · Half-hourly Mini')||
+      !get('recap-note').textContent.includes('0.334 kWh estimated savings')){
+    result.textContent='Mini fallback failed '+get('recap-rows').textContent;
+    return;
+  }
+  scenario='published';
+  clock+=61000;
+  await clickRefresh();
+  await tick();
+  if(get('recap-rows').textContent.includes('Half-hourly Mini')||!get('recap-title').textContent.includes('1 of 2')){
+    result.textContent='Published usage did not replace fallback';
+    return;
+  }
   result.textContent = 'PASS';
 };
 </script>

@@ -102,6 +102,29 @@ export class Octopus {
     const usage=minuteUsage(recent,start,end);
     return {...usage,last,fetchedAt:Date.now()};
   }
+  // Replace a gapped period as a whole. Never add a bucket to partial minutes.
+  async fillHalfHours(meter,data,end,previous=null,published=[]){
+    const missing=[];
+    for(const [start,count] of data.minuteCounts){
+      if(start+HALF>end||count===30||published.some(p=>p.start===start&&p.used!==null))continue;
+      const cached=previous?.rows.find(r=>r.start===start&&r.halfHourly);
+      if(cached)replace(cached);
+      else missing.push(start);
+    }
+    function replace(row){
+      data.rows=data.rows.filter(r=>r.start!==row.start);
+      data.rows.push(row);
+    }
+    if(!missing.length)return;
+    const from=new Date(missing[0]).toISOString(),to=new Date(missing.at(-1)+HALF).toISOString();
+    const {buckets}=await this.graphql(`{buckets:smartMeterTelemetry(deviceId:${q(meter.device)},grouping:HALF_HOURLY,start:${q(from)},end:${q(to)}){readAt consumptionDelta}}`);
+    if(!Array.isArray(buckets))throw new Error('Home Mini half-hours unavailable.');
+    for(const start of missing){
+      const matches=buckets.filter(r=>Date.parse(r?.readAt)===start);
+      const wh=matches.length===1?num(matches[0].consumptionDelta):null;
+      if(wh!==null&&wh>=0)replace({start,kwh:wh/1000,halfHourly:true});
+    }
+  }
   async diagnosticTelemetry(meter,start,end,group){
     if(!['ONE_MINUTE','HALF_HOURLY'].includes(group))throw new Error('Unknown grouping.');
     const field=until=>`smartMeterTelemetry(deviceId:${q(meter.device)},grouping:${group},start:${q(new Date(start).toISOString())},end:${q(new Date(until).toISOString())}){readAt consumptionDelta}`;

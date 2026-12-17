@@ -1,6 +1,6 @@
 import {demoHistory} from './demo.mjs?v=29';
-import {Octopus,RateLimitError,minuteUsage,diagnosticValue} from './api.mjs?v=37';
-import {HALF,baseline,budgetPlan,applyBudget,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=35';
+import {Octopus,RateLimitError,minuteUsage,diagnosticValue} from './api.mjs?v=38';
+import {HALF,baseline,budgetPlan,applyBudget,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=38';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -476,6 +476,7 @@ function drawRecap(){
     const target=p.target===null?'Baseline unavailable':`Baseline: ${p.target.toFixed(3)} kWh`;
     outcome.textContent=p.hit===null?usage+' · '+target:
       Math.abs(p.target-p.used)<1e-9?'At baseline':Math.abs(p.target-p.used).toFixed(3)+' kWh '+(p.hit?'below':'above')+' baseline';
+    if(p.halfHourly)outcome.append(' · Half-hourly Mini');
     row.append(outcome);
     rows.append(row);
   }
@@ -490,7 +491,9 @@ async function updateRecap(c,m,g,force){
   if(!e||confirmed(e)||!m||t-e.end>=recapWindow||document.hidden)return;
   if(recap?.id!==e.id)recap={id:e.id,attempts:0,next:0};
   const state=recap;
-  if(state.estimate?.complete||(!force&&t<nextRecapCheck(e,state)))return;
+  const recheckFallback=force&&state.estimate?.periods.some(p=>p.halfHourly);
+  if(state.estimate?.complete&&!recheckFallback)return;
+  if(!force&&t<nextRecapCheck(e,state))return;
   state.attempts++;
   state.next=Infinity;
   state.message='Checking meter readings…';
@@ -527,7 +530,10 @@ async function updateRecap(c,m,g,force){
     try{
       const data=await c.telemetry(m,e.start,e.end);
       if(g!==generation)return;
+      const previous=state.mini;
       state.mini=data;
+      if(!document.hidden)await c.fillHalfHours(m,data,e.end,previous,published.periods);
+      if(g!==generation)return;
     }catch(error){
       if(g!==generation)return;
       recordError(error,'Home Mini');
@@ -659,7 +665,11 @@ function tileStatus(period,t,forecast,exhausted){
 function renderPlan(periods,t,forecast,exhausted){
   const rows=$('plan-periods');
   const active=isActive(t);
-  const statuses=periods.map(p=>active?tileStatus(p,t,forecast,exhausted):null);
+  const statuses=periods.map(p=>{
+    if(!active)return null;
+    const [text,tone]=tileStatus(p,t,forecast,exhausted);
+    return [p.halfHourly?text+' · Half-hourly Mini':text,tone];
+  });
   const key=periods.map((p,i)=>[p.start,p.kwh,p.available,statuses[i]].join(':')).join('|');
   if(key&&rows.childElementCount&&rows.dataset.plan===key)return;
   const previousStart=rows.querySelector('[aria-current]')?.dataset.start;
@@ -883,7 +893,11 @@ async function refresh(force=false){
         try{
           const data=await c.telemetry(m,selected.start,t);
           if(g!==generation)return;
-          live=data;limitedCount=0;retryAt=0;
+          const previous=live;
+          live=data;
+          if(!document.hidden)await c.fillHalfHours(m,data,t,previous);
+          if(g!==generation)return;
+          limitedCount=0;retryAt=0;
         }catch(e){
           if(g!==generation)return;
           if(e instanceof RateLimitError)pauseTelemetry(e);

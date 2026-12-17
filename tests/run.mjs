@@ -428,4 +428,51 @@ test('Diagnostics count usable minutes and identify gaps',()=>{
   assert.equal(check([...rows,rows[14]]),'29/30 · Duplicate 17:14');
   assert.equal(check(rows.filter((_,i)=>i!==7)),'29/30 · Missing 17:07');
 });
+const miniRows=Array.from({length:60},(_,i)=>({readAt:new Date(start+i*60000).toISOString(),consumptionDelta:4}));
+const gapped=()=>minuteUsage(miniRows.filter((_,i)=>i!==57),start,event.end);
+const bucket={readAt:miniRows[30].readAt,consumptionDelta:'116'};
+let bucketRequests=0;
+const miniClient=new Octopus('sample','sample');
+miniClient.graphql=async query=>{
+  bucketRequests++;
+  assert.ok(query.includes('HALF_HOURLY')&&query.includes(bucket.readAt)&&query.includes(new Date(event.end).toISOString()));
+  return {buckets:[bucket]};
+};
+const recovered=gapped();
+await miniClient.fillHalfHours(meters[0],recovered,event.end);
+test('A half-hour replaces incomplete minutes without adding them or changing the count',()=>{
+  const result=estimateResult(event,slots,recovered);
+  assert.deepEqual(result.periods.map(p=>[p.used,p.halfHourly,p.minuteCount]),[[.12,false,30],[.116,true,29]]);
+  const meter={start:start+HALF,end:event.end,kwh:.134};
+  const preferred=estimateResult(event,slots,recovered,[meter]).periods[1];
+  assert.equal(preferred.used,.134);
+  assert.equal(preferred.halfHourly,false);
+});
+const cached=gapped();
+await miniClient.fillHalfHours(meters[0],cached,event.end,recovered);
+await miniClient.fillHalfHours(meters[0],gapped(),event.end-60000);
+await miniClient.fillHalfHours(meters[0],gapped(),event.end,null,[{start:start+HALF,used:0}]);
+const allMinutes=minuteUsage(miniRows,start,event.end);
+await miniClient.fillHalfHours(meters[0],allMinutes,event.end,recovered);
+test('No extra requests for active, published, cached or complete periods',()=>{
+  assert.equal(bucketRequests,1);
+  assert.equal(estimateResult(event,slots,cached).periods[1].used,.116);
+  assert.equal(estimateResult(event,slots,allMinutes).periods[1].used,.12);
+});
+for(const [name,buckets] of [['duplicate',[bucket,bucket]],['negative',[{...bucket,consumptionDelta:-1}]],['null',[{...bucket,consumptionDelta:null}]],['wrong time',[{...bucket,readAt:miniRows[29].readAt}]]]){
+  miniClient.graphql=async()=>({buckets});
+  const data=gapped();
+  await miniClient.fillHalfHours(meters[0],data,event.end);
+  test('Reject '+name+' Mini total',()=>assert.equal(estimateResult(event,slots,data).periods[1].used,null));
+}
+miniClient.graphql=async()=>({buckets:[{readAt:miniRows[0].readAt,consumptionDelta:0}]});
+const trailingGap=minuteUsage(miniRows.slice(0,29),start,start+HALF);
+await miniClient.fillHalfHours(meters[0],trailingGap,start+HALF);
+test('A zero bucket completes a live tile without inventing minute readings',()=>{
+  const result=progress(event,slots,trailingGap.rows,start+HALF,trailingGap.through);
+  assert.equal(result.periods[0].until,start+HALF);
+  assert.equal(result.periods[0].used,0);
+  assert.deepEqual(result.periods[0].trace,[0,0]);
+  assert.equal(result.periods[1].used,null);
+});
 console.log(`${tests} checks passed`);
