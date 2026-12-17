@@ -209,20 +209,6 @@ document.querySelector('iframe').onload = async function () {
     result.textContent='Return after session failed';
     return;
   }
-  scenario='diagnose';
-  get('diagnostics').open=true;
-  get('diagnose').click();
-  await tick();
-  const tables=get('diagnostic-output').querySelectorAll('table');
-  if(get('diagnostics').hidden||tables.length!==3||tables[1].rows[1].cells[1].textContent!=='No record'||
-     tables[1].rows[1].cells[2].textContent!=='0.150 kWh'||tables[1].rows[2].cells[1].textContent!=='0.150 kWh'||
-     !tables[1].rows[3].cells[1].textContent.includes('29/30')||tables[1].rows[3].cells[2].textContent!=='30/30 · 0.150 kWh'||
-     tables[2].rows[3].cells[1].textContent!=='Outside query'){
-    result.textContent='Diagnostic comparison failed '+get('diagnostic-output').textContent;
-    return;
-  }
-  get('diagnostics').open=false;
-  scenario='complete';
   settled=true;
   clock+=61000;
   get('refresh').click();
@@ -451,6 +437,27 @@ document.querySelector('iframe').onload = async function () {
     result.textContent='Active half-hour offscreen';
     return;
   }
+  get('disconnect').click();
+  clock=end+300000;
+  scenario='complete';
+  settled=false;
+  get('key').value='sample';
+  get('connect').requestSubmit();
+  await tick();
+  scenario='diagnose';
+  get('diagnostics').open=true;
+  get('diagnose').click();
+  await tick();
+  const tables=get('diagnostic-output').querySelectorAll('table');
+  if(get('diagnostics').hidden||tables.length!==3||tables[1].rows[1].cells[1].textContent!=='No record'||
+     tables[1].rows[1].cells[2].textContent!=='0.150 kWh'||tables[1].rows[2].cells[1].textContent!=='0.150 kWh'||
+     !tables[1].rows[3].cells[1].textContent.includes('29/30')||tables[1].rows[3].cells[2].textContent!=='30/30 · 0.150 kWh'||
+     tables[2].rows[3].cells[1].textContent!=='Outside query'){
+    result.textContent='Diagnostic comparison failed '+get('diagnostic-output').textContent;
+    return;
+  }
+  get('diagnostics').open=false;
+  scenario='complete';
   result.textContent = 'PASS';
 };
 </script>
