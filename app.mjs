@@ -1,6 +1,6 @@
 import {demoHistory} from './demo.mjs?v=29';
-import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=29';
-import {HALF,baseline,budgetPlan,applyBudget,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=30';
+import {Octopus,RateLimitError,minuteUsage} from './api.mjs?v=35';
+import {HALF,baseline,budgetPlan,applyBudget,progress,cumulativeLines,projectUsage,savingPrompt,normalizeEvents,confirmed,reconcileResults,num,historyRows,sessionSummary,updateBookings,outcomeGroups,compareOutcomes,lastCompleted,estimateResult,sessionTotals,durationLabel} from './model.mjs?v=35';
 const $=id=>document.getElementById(id);
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
@@ -401,7 +401,8 @@ function drawRecap(){
     const row=document.createElement('div'),outcome=document.createElement('strong');
     row.append(time(p.start)+'–'+time(p.end));
     outcome.className=p.hit===null?'':p.hit?'SUCCESS':'FAIL';
-    const usage=p.used===null?'Usage missing':p.used.toFixed(3)+' kWh used';
+    const usage=p.used!==null?p.used.toFixed(3)+' kWh used':
+      p.minuteCount==null?'Usage unavailable':`${p.minuteCount} of 30 Home Mini readings`;
     const target=p.target===null?'Baseline unavailable':`Baseline: ${p.target.toFixed(3)} kWh`;
     outcome.textContent=p.hit===null?usage+' · '+target:
       Math.abs(p.target-p.used)<1e-9?'At baseline':Math.abs(p.target-p.used).toFixed(3)+' kWh '+(p.hit?'below':'above')+' baseline';
@@ -425,36 +426,50 @@ async function updateRecap(c,m,g,force){
   state.message='Checking meter readings…';
   drawRecap();
   if(!state.estimate)placeholderRows($('recap-rows'),Math.ceil((e.end-e.start)/HALF));
+  const errors=[];
+  retryAt=cooldown();
+  const recordError=(error,source)=>{
+    if(error instanceof RateLimitError){
+      pauseTelemetry(error);
+      errors.push('Octopus rate limit.');
+    }else errors.push(source+' unavailable.');
+  };
   try{
-    if(!state.slots?.length||force){
+    if(!state.slots?.length||force||state.slots.some(p=>p.kwh===null)){
       const result=await fetchBaseline(c,m,e,g,true);
       if(g!==generation||!result)return;
       state.slots=result.slots;
       state.history=result.history;
-    }
-    const estimate=data=>estimateResult(e,state.slots,data,state.history);
-    const missingUsage=()=>state.estimate?.periods.some(p=>p.used===null);
-    state.estimate=estimate({rows:[],through:e.start});
-    retryAt=cooldown();
-    if(missingUsage()&&m.device&&t>=retryAt&&!document.hidden){
-      const data=await c.telemetry(m,e.start,e.end);
+    }else{
+      // The baseline is known. Only refresh the session's published half-hours.
+      state.history=await c.history(m,e.start,e.end);
       if(g!==generation)return;
-      state.estimate=estimate(data);
     }
-    const missingHistory=state.estimate?.periods.some(p=>p.target===null);
-    // A telemetry retry cannot repair missing comparable-day consumption.
-    if(missingUsage()&&m.device&&state.estimate.periods.some(p=>p.used===null&&p.target!==null)){
-      state.next=Math.max(retryAt,Date.now()+pollMs*state.attempts);
-    }
-    state.message=missingHistory?'Incomplete history for the baseline.':'Incomplete session readings.';
   }catch(error){
     if(g!==generation)return;
-    if(error instanceof RateLimitError){
-      pauseTelemetry(error);
-      state.next=retryAt;
-      state.message='Octopus rate limit.';
-    }else state.message='Couldn’t load meter readings.';
+    recordError(error,'Meter history');
   }
+  const slots=state.slots?.length?state.slots:Array.from({length:(e.end-e.start)/HALF},
+    (_,i)=>({start:e.start+i*HALF,end:e.start+(i+1)*HALF,kwh:null}));
+  const estimate=data=>estimateResult(e,slots,data,state.history);
+  const published=estimate({rows:[],through:e.start});
+  if(published?.periods.some(p=>p.used===null)&&m.device&&Date.now()>=retryAt&&!document.hidden){
+    try{
+      const data=await c.telemetry(m,e.start,e.end);
+      if(g!==generation)return;
+      state.mini=data;
+    }catch(error){
+      if(g!==generation)return;
+      recordError(error,'Home Mini');
+    }
+  }
+  state.estimate=state.mini?estimate(state.mini):published;
+  const missingUsage=state.estimate?.periods.some(p=>p.used===null);
+  if(missingUsage||errors.length){
+    state.next=Math.max(retryAt,Date.now()+pollMs*state.attempts);
+  }
+  state.message=errors.length?errors.join(' '):missingUsage?
+    'Incomplete session readings.':'Incomplete history for the baseline.';
   const next=nextRecapCheck(e,state);
   state.message+=Number.isFinite(next)?
     ` Next check at ${time(next)} UK time while this tab is visible.`:
@@ -561,7 +576,10 @@ function tileStatus(period,t,forecast,exhausted){
     return forecast.cut?['Above pace','risk']:['On track','met'];
   }
   // A partial first half-hour can still have a valid total while the final minute is late.
-  if(period.until<period.end||!Number.isFinite(period.used))return ['Awaiting readings',''];
+  if(period.until<period.end||!Number.isFinite(period.used)){
+    const count=live?.minuteCounts?.get(period.start);
+    return [count==null?'Awaiting readings':`${count} of 30 readings`,''];
+  }
   const delta=period.kwh-period.used;
   if(Math.abs(delta)<1e-9)return ['At baseline',''];
   const amount=Math.abs(delta).toFixed(3);

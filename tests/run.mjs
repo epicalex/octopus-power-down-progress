@@ -173,6 +173,21 @@ test('active polling uses one field for energy and watts',()=>{
   assert.equal(query.match(/smartMeterTelemetry/g).length,1);
   assert(query.includes('ONE_MINUTE')&&query.includes('consumptionDelta')&&query.includes('demand'));
 });
+test('recap counts valid unique minutes beyond a gap without scoring a partial total',()=>{
+  const reads=Array.from({length:60},(_,i)=>({readAt:new Date(start+i*60000).toISOString(),consumptionDelta:0}));
+  reads[32].consumptionDelta=null;
+  reads[33].consumptionDelta=-1;
+  const data=minuteUsage([...reads,reads[35]],start,event.end);
+  const result=estimateResult(event,slots,data);
+  assert.deepEqual(result.periods.map(p=>p.minuteCount),[30,27]);
+  assert.deepEqual(result.periods.map(p=>p.used),[0,null]);
+  assert.equal(result.complete,false);
+});
+test('a fully missing half-hour counts zero only when the Mini responded',()=>{
+  const data=minuteUsage([],start,event.end);
+  assert.deepEqual(estimateResult(event,slots,data).periods.map(p=>p.minuteCount),[0,0]);
+  assert.equal(estimateResult(event,slots,{rows:[],through:start}).periods[1].minuteCount,undefined);
+});
 test('minute usage handles slot boundaries, partial minutes, late data and gaps',()=>{
   const reads=Array.from({length:34},(_,i)=>({readAt:new Date(start+(i-1)*60000).toISOString(),consumptionDelta:5}));
   const end=start+31.5*60000;

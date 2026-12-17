@@ -123,7 +123,7 @@ document.querySelector('iframe').onload = async function () {
   const win=this.contentWindow;
   const start=Date.parse('2026-12-11T17:00:00Z'),end=start+3600000;
   const iso=t=>new Date(t).toISOString();
-  let clock=end+300000,settled=false,queries=0,scenario="complete";
+  let clock=end+300000,settled=false,queries=0,sessionChecks=0,scenario="complete";
   win.Date.now=()=>clock;
   // Keep fixture JSON on the microtask queue, independent of Chrome's stream scheduling.
   const response=data=>({ok:true,status:200,json:async()=>data});
@@ -143,6 +143,8 @@ document.querySelector('iframe').onload = async function () {
     }}});
     if(String(url).includes('bank-holidays'))return response({'england-and-wales':{events:[]}});
     if(String(url).includes('consumption/')){
+      const params=new URL(url).searchParams;
+      if(params.get('period_from')===iso(start)&&params.get('period_to')===iso(end))sessionChecks++;
       const count=scenario==='long'?4:2;
       const results=Array.from({length:20*count},(_,i)=>{
       const t=start-(1+Math.floor(i/count))*86400000+(i%count)*1800000;
@@ -257,9 +259,26 @@ document.querySelector('iframe').onload = async function () {
     await tick();
     const note=get('recap-note').textContent;
     const rows=get('recap-rows').textContent;
-    if(mode==='late'&&(!note.includes('Next check at')||!rows.includes('Usage missing'))){
+    if(mode==='late'&&(!note.includes('Next check at')||!rows.includes('29 of 30 Home Mini readings'))){
       result.textContent='Retry message failed';
       return;
+    }
+    if(mode==='late'){
+      clock+=61000;
+      doc.dispatchEvent(new win.Event('visibilitychange'));
+      await tick();
+      if(sessionChecks!==1||queries!==3||!get('recap-rows').textContent.includes('29 of 30 Home Mini readings')){
+        result.textContent='Both sources were not retried';
+        return;
+      }
+      scenario='published';
+      clock+=121000;
+      doc.dispatchEvent(new win.Event('visibilitychange'));
+      await tick();
+      if(sessionChecks!==2||queries!==3||!get('recap-title').textContent.includes('1 of 2')){
+        result.textContent='Automatic published reading recovery failed';
+        return;
+      }
     }
     if(mode==='missing'&&(!note.includes('No automatic retries')||!rows.includes('Baseline unavailable')||!rows.includes('0.150 kWh used'))){
       result.textContent='Missing comparison day failed';
@@ -270,7 +289,7 @@ document.querySelector('iframe').onload = async function () {
   clock+=61000;
   get('refresh').click();
   await tick();
-  if(queries!==2||!get('recap-title').textContent.includes('1 of 2')){
+  if(queries!==3||!get('recap-title').textContent.includes('1 of 2')){
     result.textContent='Historical recap recovery failed';
     return;
   }
@@ -291,7 +310,7 @@ document.querySelector('iframe').onload = async function () {
   clock+=61000;
   get('refresh').click();
   await tick();
-  if(!get('plan').textContent.includes('600 W')||get('plan-note').textContent.includes('readings')||queries!==2){
+  if(!get('plan').textContent.includes('600 W')||get('plan-note').textContent.includes('readings')||queries!==3){
     result.textContent='Upcoming budget refresh failed';
     return;
   }
@@ -367,7 +386,7 @@ document.querySelector('iframe').onload = async function () {
   doc.dispatchEvent(new win.Event('visibilitychange'));
   await tick();
   const tiles=get('plan-periods').children;
-  if(tiles[0].querySelector('small')?.textContent!=='Awaiting readings'||!tiles[1].hasAttribute('aria-current')){
+  if(tiles[0].querySelector('small')?.textContent!=='29 of 30 readings'||!tiles[1].hasAttribute('aria-current')){
     result.textContent='Incomplete half-hour was scored '+get('plan-periods').textContent;
     return;
   }

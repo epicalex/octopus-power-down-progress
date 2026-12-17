@@ -270,7 +270,7 @@ export function estimateResult(event,slots,data,history=[]){
     const valid=slot.start===event.start+i*HALF&&slot.end===slot.start+HALF;
     const used=valid?[meter,mini].find(v=>v!==null&&v>=0)??null:null;
     const samples=slot.samples??[];
-    return {start:slot.start,end:slot.end,used,target:slot.kwh,
+    return {start:slot.start,end:slot.end,used,target:slot.kwh,minuteCount:data.minuteCounts?.get(slot.start),
       available:slot.available??samples.length,required:slot.minimum??samples.length,
       hit:used!==null&&Number.isFinite(slot.kwh)?slot.kwh-used>1e-9:null};
   });

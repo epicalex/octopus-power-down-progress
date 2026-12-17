@@ -96,7 +96,8 @@ export class Octopus {
     if(start==null||start>end)return {rows:[],last:null};
     const from=Math.min(start,end-5*60000);
     const d=await this.graphql(`{recent:smartMeterTelemetry(deviceId:${q(meter.device)},grouping:ONE_MINUTE,start:${q(new Date(from).toISOString())},end:${q(new Date(end).toISOString())}){readAt demand consumptionDelta}}`);
-    const recent=(d.recent||[]).filter(r=>Date.parse(r.readAt)<=end).sort((a,b)=>Date.parse(a.readAt)-Date.parse(b.readAt));
+    if(!Array.isArray(d.recent))throw new Error('Home Mini readings unavailable.');
+    const recent=d.recent.filter(r=>Date.parse(r.readAt)<=end).sort((a,b)=>Date.parse(a.readAt)-Date.parse(b.readAt));
     const last=recent.filter(r=>num(r.demand)!==null).at(-1)??null;
     const usage=minuteUsage(recent,start,end);
     return {...usage,last,fetchedAt:Date.now()};
@@ -130,6 +131,17 @@ export function minuteUsage(readings,start,end){
     if(t<start||t+minute>end||!Number.isFinite(t))continue;
     values.set(t,values.has(t)?null:num(r.consumptionDelta));
   }
+  // Count every usable minute, including those after a gap and empty trailing slots.
+  // Keep this separate from the continuous trace used by the live chart.
+  const minuteCounts=new Map();
+  for(let slot=start;slot<end;slot+=HALF){
+    let count=0;
+    for(let t=slot;t<Math.min(slot+HALF,end);t+=minute){
+      const value=values.get(t);
+      if(Number.isFinite(value)&&value>=0)count++;
+    }
+    minuteCounts.set(slot,count);
+  }
   let through=Math.floor(end/minute)*minute;
   while(through>start&&values.get(through-minute)==null)through-=minute;
   for(let slot=start;slot<through;slot+=HALF){
@@ -143,5 +155,5 @@ export function minuteUsage(readings,start,end){
     }
     rows.push({start:slot,kwh:wh===null?null:wh/1000,trace:wh===null?[]:trace});
   }
-  return {rows,through};
+  return {rows,through,minuteCounts};
 }
