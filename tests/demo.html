@@ -198,6 +198,11 @@ document.querySelector('iframe').onload = async function () {
     return;
   }
   const tick=()=>new Promise(resolve=>setTimeout(resolve,50));
+  async function clickRefresh(){
+    // Advancing Date.now does not fire the UI's one-second cooldown timer.
+    for(let i=0;i<22&&get('refresh').disabled;i++)await tick();
+    get('refresh').click();
+  }
   await tick();
   if(!get('loading-panel').hidden||!get('recap-note').textContent.includes('Octopus result pending')||
       !get('recap-title').textContent.includes('Tracker estimate')||!get('results').textContent.includes('Pending')){
@@ -211,7 +216,7 @@ document.querySelector('iframe').onload = async function () {
   }
   settled=true;
   clock+=61000;
-  get('refresh').click();
+  await clickRefresh();
   await tick();
   if(queries!==1||get('recap-title').textContent!=='Full success'||!get('recap-note').textContent.includes('48 Octopoints')){
     result.textContent='Confirmed result failed';
@@ -253,7 +258,7 @@ document.querySelector('iframe').onload = async function () {
   }
   settled=false;
   clock+=61000;
-  get('refresh').click();
+  await clickRefresh();
   await tick();
   if(get('recap-title').textContent!=='Full success'||!get('recap-note').textContent.includes('Last confirmed')||queries!==1){
     result.textContent='Confirmed result regressed';
@@ -296,7 +301,7 @@ document.querySelector('iframe').onload = async function () {
   }
   scenario='published';
   clock+=61000;
-  get('refresh').click();
+  await clickRefresh();
   await tick();
   if(queries!==3||!get('recap-title').textContent.includes('1 of 2')){
     result.textContent='Historical recap recovery failed';
@@ -317,7 +322,7 @@ document.querySelector('iframe').onload = async function () {
   }
   scenario='complete';
   clock+=61000;
-  get('refresh').click();
+  await clickRefresh();
   await tick();
   if(!get('plan').textContent.includes('600 W')||get('plan-note').textContent.includes('readings')||queries!==3){
     result.textContent='Upcoming budget refresh failed';
@@ -334,14 +339,14 @@ document.querySelector('iframe').onload = async function () {
   }
   scenario='revised';
   clock+=61000;
-  get('refresh').click();
+  await clickRefresh();
   await tick();
   if(!get('plan').textContent.includes('600 W')||get('budget-change').hidden||!get('budget-change').textContent.includes('second check')){
     result.textContent='Unverified budget replaced existing estimate';
     return;
   }
   clock+=61000;
-  get('refresh').click();
+  await clickRefresh();
   await tick();
   if(!get('plan').textContent.includes('800 W')||get('budget-change').hidden||!get('budget-change').textContent.includes('two matching checks')){
     result.textContent='Budget change explanation failed';
